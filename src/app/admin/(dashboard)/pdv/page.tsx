@@ -1,11 +1,29 @@
-import { SprintPlaceholder } from "@/components/admin/SprintPlaceholder";
+import { requireStaff } from "@/lib/auth/session";
+import {
+  getOpenCashRegister,
+  getStoreSettings,
+  listCategories,
+  listProducts,
+} from "@/lib/data/repository";
+import { PdvClient } from "@/components/admin/pdv/PdvClient";
 
-export default function PdvPage() {
+export const dynamic = "force-dynamic";
+
+export default async function AdminPdvPage() {
+  await requireStaff();
+  const [categories, products, store, openRegister] = await Promise.all([
+    listCategories(true),
+    listProducts({ scope: "admin", status: "active" }),
+    getStoreSettings(),
+    getOpenCashRegister(),
+  ]);
+
   return (
-    <SprintPlaceholder
-      title="PDV / Caixa Rápido"
-      sprintLabel="Planejado para Sprint 3"
-      description="Aqui ficará a grade visual de produtos com busca instantânea por Código PDV (atalhos F2 e ESC), lançamento sem obrigar vínculo de cliente, observações, seleção de pagamento com cálculo de troco, toggle Emitir NFC-e e impressão térmica 80mm."
+    <PdvClient
+      categories={categories}
+      products={products}
+      store={store}
+      initialOpenRegister={openRegister}
     />
   );
 }

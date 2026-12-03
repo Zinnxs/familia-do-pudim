@@ -28,6 +28,15 @@ async function ensureStoreFile(): Promise<LocalDatabaseState> {
     if (!Array.isArray(parsed.deliveryNeighborhoods)) {
       parsed.deliveryNeighborhoods = createInitialLocalState().deliveryNeighborhoods;
     }
+    if (!Array.isArray(parsed.cashRegisters)) {
+      parsed.cashRegisters = [];
+    }
+    if (!Array.isArray(parsed.cashMovements)) {
+      parsed.cashMovements = [];
+    }
+    if (typeof parsed.nextRegisterCode !== "number") {
+      parsed.nextRegisterCode = 1003;
+    }
     return parsed;
   } catch {
     const initial = createInitialLocalState();

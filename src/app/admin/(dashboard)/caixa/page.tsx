@@ -1,11 +1,26 @@
-import { SprintPlaceholder } from "@/components/admin/SprintPlaceholder";
+import { requireStaff } from "@/lib/auth/session";
+import {
+  getOpenCashRegister,
+  getStoreSettings,
+  listCashRegisters,
+} from "@/lib/data/repository";
+import { CashRegisterClient } from "@/components/admin/cash/CashRegisterClient";
 
-export default function CaixaPage() {
+export const dynamic = "force-dynamic";
+
+export default async function AdminCaixaPage() {
+  await requireStaff();
+  const [openRegister, recentRegisters, store] = await Promise.all([
+    getOpenCashRegister(),
+    listCashRegisters(20),
+    getStoreSettings(),
+  ]);
+
   return (
-    <SprintPlaceholder
-      title="Controle de Caixa"
-      sprintLabel="Planejado para Sprint 3"
-      description="Aqui ficará a abertura de caixa com saldo inicial, movimentações automáticas das vendas, sangria/suprimento/despesas simples, resumo por forma de pagamento (Dinheiro, Crédito, Débito, Pix) e fechamento com histórico completo."
+    <CashRegisterClient
+      initialOpenRegister={openRegister}
+      initialRecentRegisters={recentRegisters}
+      store={store}
     />
   );
 }

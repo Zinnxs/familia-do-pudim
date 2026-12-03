@@ -1,4 +1,6 @@
 import type {
+  CashMovement,
+  CashRegister,
   Category,
   DeliveryDistanceTier,
   DeliveryNeighborhood,
@@ -23,6 +25,9 @@ export interface LocalDatabaseState {
   deliveryNeighborhoods: DeliveryNeighborhood[];
   orders: Order[];
   nextOrderNumber: number;
+  cashRegisters: CashRegister[];
+  cashMovements: CashMovement[];
+  nextRegisterCode: number;
 }
 
 const NOW = "2026-12-03T12:00:00.000Z";
@@ -707,5 +712,8 @@ export function createInitialLocalState(): LocalDatabaseState {
     deliveryNeighborhoods: structuredClone(INITIAL_NEIGHBORHOODS),
     orders: [],
     nextOrderNumber: 17620,
+    cashRegisters: [],
+    cashMovements: [],
+    nextRegisterCode: 1003,
   };
 }

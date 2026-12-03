@@ -140,20 +140,22 @@ export function PublicCatalog({
       <header className="border-b border-border bg-surface/90 backdrop-blur-sm">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <Image
-              src="/brand/logo-selo-circular-transparente.png"
-              alt="Selo Família do Pudim"
-              width={44}
-              height={44}
-              className="h-11 w-11 shrink-0 object-contain"
-              priority
-            />
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-white p-0.5 shadow-2xs">
+              <Image
+                src="/brand/logo-selo-circular-transparente.png"
+                alt="Selo Família do Pudim"
+                width={42}
+                height={42}
+                className="h-full w-full object-contain"
+                priority
+              />
+            </div>
             <div>
-              <p className="font-display text-xl font-bold leading-none text-brand-deep sm:text-2xl">
+              <p className="font-display text-xl font-bold leading-none text-ink sm:text-2xl">
                 {store.store_name}
               </p>
-              <p className="mt-0.5 text-xs text-muted">
-                Confeitaria Artesanal · Monte Castelo, Volta Redonda
+              <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-accent">
+                Confeitaria Artesanal · Monte Castelo, VR
               </p>
             </div>
           </div>
@@ -227,7 +229,7 @@ export function PublicCatalog({
           </div>
 
           <div className="hidden sm:block">
-            <div className="rounded-2xl border border-border bg-surface p-4 shadow-xs">
+            <div className="rounded-2xl border border-accent/40 bg-surface p-4 shadow-sm">
               <Image
                 src="/brand/logo-vertical-transparente.png"
                 alt="Família do Pudim — Confeitaria Artesanal"

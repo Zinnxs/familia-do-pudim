@@ -1,11 +1,22 @@
-import { SprintPlaceholder } from "@/components/admin/SprintPlaceholder";
+import { requireStaff } from "@/lib/auth/session";
+import { getStoreSettings, listAdminOrders } from "@/lib/data/repository";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { OrdersBoard } from "@/components/admin/orders/OrdersBoard";
 
-export default function PedidosPage() {
+export const dynamic = "force-dynamic";
+
+export default async function AdminPedidosPage() {
+  const operator = await requireStaff();
+  const [initialOrders, store] = await Promise.all([
+    listAdminOrders(operator, { limit: 150 }),
+    getStoreSettings(),
+  ]);
+
   return (
-    <SprintPlaceholder
-      title="Pedidos em Tempo Real & Encomendas de Natal"
-      sprintLabel="Planejado para Sprint 3"
-      description="Aqui ficará a fila em tempo real com alerta sonoro para pedidos Delivery/Retirada (Iniciado, Preparando, Pronto, Em Rota, Finalizado) e a aba dedicada de Encomendas de Natal para Autorizar ou Recusar com envio de confirmação e Pix via WhatsApp."
+    <OrdersBoard
+      initialOrders={initialOrders}
+      store={store}
+      supabaseEnabled={isSupabaseConfigured()}
     />
   );
 }

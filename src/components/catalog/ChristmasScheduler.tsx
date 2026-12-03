@@ -220,19 +220,21 @@ export function ChristmasScheduler({
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <Image
-              src="/brand/logo-selo-circular-transparente.png"
-              alt="Família do Pudim"
-              width={40}
-              height={40}
-              className="h-10 w-10 object-contain"
-            />
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-white p-0.5 shadow-2xs">
+              <Image
+                src="/brand/logo-selo-circular-transparente.png"
+                alt="Família do Pudim"
+                width={40}
+                height={40}
+                className="h-full w-full object-contain"
+              />
+            </div>
             <div>
-              <p className="font-display text-xl font-bold leading-none text-brand-deep">
+              <p className="font-display text-xl font-bold leading-none text-brand-deep sm:text-2xl">
                 {campaign.name}
               </p>
-              <p className="mt-0.5 text-xs text-muted">
-                {store.store_name} · Agendamento 24h com autorização da loja
+              <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-accent">
+                {store.store_name} · Encomendas 24h com Autorização
               </p>
             </div>
           </div>

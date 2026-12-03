@@ -7,6 +7,13 @@ import { slugify } from "@/lib/utils";
 import type {
   AddonGroup,
   AddonItem,
+  AuthorizeOrderResult,
+  CashMovement,
+  CashMovementType,
+  CashPaymentMethod,
+  CashRegister,
+  CashRegisterSummary,
+  CashRegisterWithDetails,
   Category,
   DeliveryAddress,
   DeliveryDistanceTier,
@@ -14,8 +21,11 @@ import type {
   FulfillmentType,
   ImportResult,
   ImportRowInput,
+  OperatorProfile,
   Order,
   OrderItem,
+  OrderOrigin,
+  OrderStatus,
   PaymentMethod,
   Product,
   ProductUnit,
@@ -1330,6 +1340,957 @@ export async function getOrderByPublicCode(
       ...it,
       unit_cost: undefined,
     })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Cash Register, PDV, Realtime Orders & Natal Authorization (Sprint 3)
+// ---------------------------------------------------------------------------
+
+const ORIGIN_LABELS: Record<OrderOrigin, string> = {
+  pdv: "Balcão PDV",
+  catalog: "Catálogo Online",
+  whatsapp: "WhatsApp",
+  ifood: "iFood",
+  "99food": "99Food",
+};
+
+function mapCashPaymentMethod(method: PaymentMethod | CashPaymentMethod): CashPaymentMethod {
+  if (method === "combinado") return "outros";
+  return method;
+}
+
+function normalizeRegisterRow(row: CashRegister): CashRegister {
+  return {
+    ...row,
+    code: Number(row.code),
+    opening_balance: Number(row.opening_balance ?? 0),
+    expected_balance:
+      row.expected_balance !== null && row.expected_balance !== undefined
+        ? Number(row.expected_balance)
+        : null,
+    reported_balance:
+      row.reported_balance !== null && row.reported_balance !== undefined
+        ? Number(row.reported_balance)
+        : null,
+  };
+}
+
+function normalizeMovementRow(row: CashMovement): CashMovement {
+  return {
+    ...row,
+    amount: Number(row.amount ?? 0),
+  };
+}
+
+export function computeRegisterSummary(
+  register: CashRegister,
+  movements: CashMovement[]
+): CashRegisterSummary {
+  const byPayment: Record<CashPaymentMethod, number> = {
+    dinheiro: 0,
+    credito: 0,
+    debito: 0,
+    pix: 0,
+    outros: 0,
+  };
+
+  let totalSales = 0;
+  let totalSupplies = 0;
+  let totalBleeds = 0;
+  let totalExpenses = 0;
+  let cashSupplies = 0;
+  let cashOutflows = 0;
+
+  for (const m of movements) {
+    const amt = Number(m.amount ?? 0);
+    if (m.type === "sale") {
+      totalSales = Number((totalSales + amt).toFixed(2));
+      const pm = byPayment[m.payment_method] !== undefined ? m.payment_method : "outros";
+      byPayment[pm] = Number((byPayment[pm] + amt).toFixed(2));
+    } else if (m.type === "supply") {
+      totalSupplies = Number((totalSupplies + amt).toFixed(2));
+      if (m.payment_method === "dinheiro") {
+        cashSupplies = Number((cashSupplies + amt).toFixed(2));
+      }
+    } else if (m.type === "bleed") {
+      totalBleeds = Number((totalBleeds + amt).toFixed(2));
+      if (m.payment_method === "dinheiro") {
+        cashOutflows = Number((cashOutflows + amt).toFixed(2));
+      }
+    } else if (m.type === "expense") {
+      totalExpenses = Number((totalExpenses + amt).toFixed(2));
+      if (m.payment_method === "dinheiro") {
+        cashOutflows = Number((cashOutflows + amt).toFixed(2));
+      }
+    }
+  }
+
+  const opening = Number(register.opening_balance ?? 0);
+  const totalInflows = Number((totalSales + totalSupplies).toFixed(2));
+  const totalOutflows = Number((totalBleeds + totalExpenses).toFixed(2));
+  const expectedCashBalance = Number(
+    (opening + byPayment.dinheiro + cashSupplies - cashOutflows).toFixed(2)
+  );
+  const expectedTotalBalance = Number(
+    (opening + totalInflows - totalOutflows).toFixed(2)
+  );
+
+  return {
+    opening_balance: opening,
+    total_sales: totalSales,
+    total_supplies: totalSupplies,
+    total_bleeds: totalBleeds,
+    total_expenses: totalExpenses,
+    total_inflows: totalInflows,
+    total_outflows: totalOutflows,
+    by_payment_method: byPayment,
+    expected_cash_balance: expectedCashBalance,
+    expected_total_balance: expectedTotalBalance,
+  };
+}
+
+export async function getOpenCashRegister(): Promise<CashRegisterWithDetails | null> {
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data: reg, error } = await supabase
+      .from("cash_registers")
+      .select("*")
+      .eq("status", "open")
+      .order("opened_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!reg) return null;
+
+    const normalizedReg = normalizeRegisterRow(reg as CashRegister);
+    const { data: movs, error: movErr } = await supabase
+      .from("cash_movements")
+      .select("*")
+      .eq("register_id", normalizedReg.id)
+      .order("created_at", { ascending: false });
+    if (movErr) throw new Error(movErr.message);
+
+    const movements = ((movs ?? []) as CashMovement[]).map(normalizeMovementRow);
+    return {
+      ...normalizedReg,
+      movements,
+      summary: computeRegisterSummary(normalizedReg, movements),
+    };
+  }
+
+  const state = await readLocalStore();
+  const openReg = state.cashRegisters.find((r) => r.status === "open");
+  if (!openReg) return null;
+  const movements = state.cashMovements
+    .filter((m) => m.register_id === openReg.id)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return {
+    ...openReg,
+    movements,
+    summary: computeRegisterSummary(openReg, movements),
+  };
+}
+
+export async function listCashRegisters(limit = 20): Promise<CashRegister[]> {
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("cash_registers")
+      .select("*")
+      .order("opened_at", { ascending: false })
+      .limit(limit);
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as CashRegister[]).map(normalizeRegisterRow);
+  }
+
+  const state = await readLocalStore();
+  return [...state.cashRegisters]
+    .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+    .slice(0, limit);
+}
+
+export async function getCashRegisterById(
+  id: string
+): Promise<CashRegisterWithDetails | null> {
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data: reg } = await supabase
+      .from("cash_registers")
+      .select("*")
+      .eq("id", id)
+      .maybeSingle();
+    if (!reg) return null;
+    const normalizedReg = normalizeRegisterRow(reg as CashRegister);
+    const { data: movs } = await supabase
+      .from("cash_movements")
+      .select("*")
+      .eq("register_id", id)
+      .order("created_at", { ascending: false });
+    const movements = ((movs ?? []) as CashMovement[]).map(normalizeMovementRow);
+    return {
+      ...normalizedReg,
+      movements,
+      summary: computeRegisterSummary(normalizedReg, movements),
+    };
+  }
+
+  const state = await readLocalStore();
+  const found = state.cashRegisters.find((r) => r.id === id);
+  if (!found) return null;
+  const movements = state.cashMovements
+    .filter((m) => m.register_id === found.id)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return {
+    ...found,
+    movements,
+    summary: computeRegisterSummary(found, movements),
+  };
+}
+
+export async function openCashRegister(
+  operator: OperatorProfile,
+  input: { opening_balance: number; opening_note?: string }
+): Promise<CashRegisterWithDetails> {
+  const existingOpen = await getOpenCashRegister();
+  if (existingOpen) {
+    throw new Error(
+      `Já existe um caixa aberto (#${existingOpen.code} por ${existingOpen.opened_by_name}). Feche-o antes de abrir outro.`
+    );
+  }
+
+  const openingBalance = Math.max(0, Number(input.opening_balance ?? 0));
+  const openingNote = (input.opening_note ?? "").trim();
+
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("cash_registers")
+      .insert({
+        opened_by: operator.id,
+        opened_by_name: operator.full_name,
+        opening_balance: openingBalance,
+        opening_note: openingNote,
+        status: "open",
+      })
+      .select("*")
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message ?? "Erro ao abrir caixa.");
+    }
+    const normalized = normalizeRegisterRow(data as CashRegister);
+    return {
+      ...normalized,
+      movements: [],
+      summary: computeRegisterSummary(normalized, []),
+    };
+  }
+
+  return mutateLocalStore((state) => {
+    const code = state.nextRegisterCode++;
+    const created: CashRegister = {
+      id: `cx-${randomUUID().slice(0, 8)}`,
+      code,
+      opened_by: operator.id,
+      opened_by_name: operator.full_name,
+      opened_at: new Date().toISOString(),
+      opening_balance: openingBalance,
+      opening_note: openingNote,
+      closed_by: null,
+      closed_by_name: null,
+      closed_at: null,
+      expected_balance: null,
+      reported_balance: null,
+      status: "open",
+    };
+    state.cashRegisters.unshift(created);
+    return {
+      ...created,
+      movements: [],
+      summary: computeRegisterSummary(created, []),
+    };
+  });
+}
+
+export async function addCashMovement(
+  operator: OperatorProfile,
+  registerId: string,
+  input: {
+    type: CashMovementType;
+    payment_method: CashPaymentMethod;
+    amount: number;
+    description: string;
+    order_id?: string | null;
+  }
+): Promise<CashMovement> {
+  const amount = Number(input.amount ?? 0);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error("Informe um valor maior que zero.");
+  }
+
+  const register = await getCashRegisterById(registerId);
+  if (!register) {
+    throw new Error("Caixa não encontrado.");
+  }
+  if (register.status !== "open") {
+    throw new Error("Este caixa já foi fechado.");
+  }
+
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    if (input.order_id && input.type === "sale") {
+      const { data: existingMov } = await supabase
+        .from("cash_movements")
+        .select("*")
+        .eq("register_id", registerId)
+        .eq("order_id", input.order_id)
+        .eq("type", "sale")
+        .maybeSingle();
+      if (existingMov) {
+        return normalizeMovementRow(existingMov as CashMovement);
+      }
+    }
+
+    const { data, error } = await supabase
+      .from("cash_movements")
+      .insert({
+        register_id: registerId,
+        order_id: input.order_id ?? null,
+        type: input.type,
+        payment_method: input.payment_method,
+        amount,
+        description: input.description.trim(),
+        created_by: operator.id,
+        created_by_name: operator.full_name,
+      })
+      .select("*")
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message ?? "Erro ao registrar movimentação.");
+    }
+    return normalizeMovementRow(data as CashMovement);
+  }
+
+  return mutateLocalStore((state) => {
+    if (input.order_id && input.type === "sale") {
+      const existing = state.cashMovements.find(
+        (m) =>
+          m.register_id === registerId &&
+          m.order_id === input.order_id &&
+          m.type === "sale"
+      );
+      if (existing) return existing;
+    }
+
+    const created: CashMovement = {
+      id: `mov-${randomUUID().slice(0, 8)}`,
+      register_id: registerId,
+      order_id: input.order_id ?? null,
+      type: input.type,
+      payment_method: input.payment_method,
+      amount,
+      description: input.description.trim(),
+      created_by: operator.id,
+      created_by_name: operator.full_name,
+      created_at: new Date().toISOString(),
+    };
+    state.cashMovements.unshift(created);
+    return created;
+  });
+}
+
+export async function closeCashRegister(
+  operator: OperatorProfile,
+  registerId: string,
+  input: { reported_balance: number }
+): Promise<CashRegisterWithDetails> {
+  const current = await getCashRegisterById(registerId);
+  if (!current) {
+    throw new Error("Caixa não encontrado.");
+  }
+  if (current.status !== "open") {
+    throw new Error("Este caixa já está fechado.");
+  }
+
+  const expectedBalance = current.summary.expected_cash_balance;
+  const reportedBalance = Math.max(0, Number(input.reported_balance ?? 0));
+  const closedAt = new Date().toISOString();
+
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("cash_registers")
+      .update({
+        status: "closed",
+        closed_by: operator.id,
+        closed_by_name: operator.full_name,
+        closed_at: closedAt,
+        expected_balance: expectedBalance,
+        reported_balance: reportedBalance,
+      })
+      .eq("id", registerId)
+      .select("*")
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message ?? "Erro ao fechar caixa.");
+    }
+    const normalized = normalizeRegisterRow(data as CashRegister);
+    return {
+      ...normalized,
+      movements: current.movements,
+      summary: computeRegisterSummary(normalized, current.movements),
+    };
+  }
+
+  return mutateLocalStore((state) => {
+    const reg = state.cashRegisters.find((r) => r.id === registerId);
+    if (!reg) throw new Error("Caixa não encontrado.");
+    reg.status = "closed";
+    reg.closed_by = operator.id;
+    reg.closed_by_name = operator.full_name;
+    reg.closed_at = closedAt;
+    reg.expected_balance = expectedBalance;
+    reg.reported_balance = reportedBalance;
+    const movements = state.cashMovements
+      .filter((m) => m.register_id === reg.id)
+      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return {
+      ...reg,
+      movements,
+      summary: computeRegisterSummary(reg, movements),
+    };
+  });
+}
+
+function normalizeAdminOrder(
+  raw: Omit<Order, "items"> & { order_items?: OrderItem[]; items?: OrderItem[] },
+  operator: OperatorProfile
+): Order {
+  const isAdmin = operator.role === "admin";
+  const items = (raw.order_items ?? raw.items ?? []).map((it) => ({
+    ...it,
+    unit_cost: isAdmin ? Number(it.unit_cost ?? 0) : undefined,
+    unit_price: Number(it.unit_price ?? 0),
+    quantity: Number(it.quantity ?? 1),
+    total_price: Number(it.total_price ?? 0),
+  }));
+  return {
+    ...(raw as Order),
+    delivery_fee: Number(raw.delivery_fee ?? 0),
+    subtotal: Number(raw.subtotal ?? 0),
+    discount: Number(raw.discount ?? 0),
+    total: Number(raw.total ?? 0),
+    change_for:
+      raw.change_for !== null && raw.change_for !== undefined
+        ? Number(raw.change_for)
+        : null,
+    items,
+  };
+}
+
+export async function listAdminOrders(
+  operator: OperatorProfile,
+  filter: { status?: string; origin?: string; q?: string; limit?: number } = {}
+): Promise<Order[]> {
+  let orders: Order[];
+
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("orders")
+      .select("*, order_items(*)")
+      .order("created_at", { ascending: false })
+      .limit(filter.limit ?? 150);
+    if (error) throw new Error(error.message);
+    orders = (data ?? []).map((row) =>
+      normalizeAdminOrder(
+        row as Omit<Order, "items"> & { order_items?: OrderItem[] },
+        operator
+      )
+    );
+  } else {
+    const state = await readLocalStore();
+    orders = [...state.orders]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, filter.limit ?? 150)
+      .map((o) => normalizeAdminOrder(o, operator));
+  }
+
+  return orders.filter((o) => {
+    if (filter.status && filter.status !== "all") {
+      if (filter.status === "active") {
+        const activeSet: OrderStatus[] = [
+          "aguardando_autorizacao",
+          "autorizado",
+          "iniciado",
+          "preparando",
+          "pronto",
+          "em_rota",
+        ];
+        if (!activeSet.includes(o.status)) return false;
+      } else if (o.status !== filter.status) {
+        return false;
+      }
+    }
+    if (filter.origin && filter.origin !== "all" && o.origin !== filter.origin) {
+      return false;
+    }
+    if (filter.q && filter.q.trim() !== "") {
+      const needle = filter.q.trim().toLowerCase();
+      const matchCode =
+        o.public_code.toLowerCase().includes(needle) ||
+        String(o.order_number).includes(needle);
+      const matchCustomer =
+        o.customer_name.toLowerCase().includes(needle) ||
+        o.customer_phone.toLowerCase().includes(needle);
+      if (!matchCode && !matchCustomer) return false;
+    }
+    return true;
+  });
+}
+
+export async function getAdminOrderById(
+  operator: OperatorProfile,
+  orderId: string
+): Promise<Order | null> {
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("orders")
+      .select("*, order_items(*)")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return null;
+    return normalizeAdminOrder(
+      data as Omit<Order, "items"> & { order_items?: OrderItem[] },
+      operator
+    );
+  }
+
+  const state = await readLocalStore();
+  const found = state.orders.find((o) => o.id === orderId);
+  if (!found) return null;
+  return normalizeAdminOrder(found, operator);
+}
+
+export interface CreatePdvOrderInput {
+  origin?: OrderOrigin;
+  fulfillment_type?: Extract<
+    FulfillmentType,
+    "counter" | "pickup" | "dine_in" | "delivery"
+  >;
+  customer_name?: string;
+  customer_phone?: string;
+  customer_cpf?: string;
+  payment_method: Exclude<PaymentMethod, "combinado">;
+  change_for?: number | null;
+  discount?: number;
+  delivery_fee?: number;
+  delivery_address?: DeliveryAddress | null;
+  notes?: string;
+  items: CreateCatalogOrderItemInput[];
+}
+
+export async function createPdvOrder(
+  operator: OperatorProfile,
+  input: CreatePdvOrderInput
+): Promise<Order> {
+  if (input.items.length === 0) {
+    throw new Error("Adicione pelo menos um item à venda.");
+  }
+
+  const [categories, allProducts, openRegister] = await Promise.all([
+    listCategories(false),
+    listProducts({ scope: "admin" }),
+    getOpenCashRegister(),
+  ]);
+
+  const catMap = new Map(categories.map((c) => [c.id, c.name]));
+  const productMap = new Map(allProducts.map((p) => [p.id, p]));
+
+  let subtotal = 0;
+  const resolvedItems: Omit<OrderItem, "id" | "order_id">[] = [];
+
+  for (const reqItem of input.items) {
+    const product = productMap.get(reqItem.product_id);
+    if (!product || !product.is_active) {
+      throw new Error("Produto inválido ou pausado.");
+    }
+    const qty = Math.max(1, Math.round(reqItem.quantity));
+
+    const addonById = new Map<
+      string,
+      { groupName: string; itemName: string; price: number }
+    >();
+    for (const grp of product.addon_groups ?? []) {
+      for (const it of grp.items) {
+        if (it.is_active) {
+          addonById.set(it.id, {
+            groupName: grp.name,
+            itemName: it.name,
+            price: Number(it.price),
+          });
+        }
+      }
+    }
+
+    const selectedAddons: SelectedAddonSnapshot[] = [];
+    let addonsTotal = 0;
+    for (const addonId of reqItem.addon_item_ids ?? []) {
+      const found = addonById.get(addonId);
+      if (found) {
+        selectedAddons.push({
+          group_name: found.groupName,
+          item_name: found.itemName,
+          price: found.price,
+        });
+        addonsTotal += found.price;
+      }
+    }
+
+    const unitPrice = Number((product.sale_price + addonsTotal).toFixed(2));
+    const totalPrice = Number((unitPrice * qty).toFixed(2));
+    subtotal = Number((subtotal + totalPrice).toFixed(2));
+
+    resolvedItems.push({
+      product_id: product.id,
+      pdv_code: product.pdv_code,
+      product_name: product.name,
+      category_name: catMap.get(product.category_id) ?? "Geral",
+      unit_cost: product.cost_price,
+      unit_price: unitPrice,
+      quantity: qty,
+      total_price: totalPrice,
+      addons_json: selectedAddons,
+      notes: (reqItem.notes ?? "").trim(),
+    });
+  }
+
+  const origin: OrderOrigin = input.origin ?? "pdv";
+  const fulfillmentType = input.fulfillment_type ?? "counter";
+  const deliveryFee =
+    fulfillmentType === "delivery"
+      ? Math.max(0, Number(input.delivery_fee ?? 0))
+      : 0;
+  const discount = Math.max(0, Number(input.discount ?? 0));
+  const total = Math.max(
+    0,
+    Number((subtotal + deliveryFee - discount).toFixed(2))
+  );
+
+  const isImmediateClose =
+    fulfillmentType === "counter" || fulfillmentType === "dine_in";
+  const status: OrderStatus = isImmediateClose ? "finalizado" : "iniciado";
+  const now = new Date().toISOString();
+  const closedAt = isImmediateClose ? now : null;
+
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data: insertedOrder, error: orderErr } = await supabase
+      .from("orders")
+      .insert({
+        public_code: "",
+        register_id: openRegister?.id ?? null,
+        origin,
+        fulfillment_type: fulfillmentType,
+        status,
+        authorization_status: "none",
+        customer_name: (input.customer_name ?? "").trim(),
+        customer_phone: (input.customer_phone ?? "").trim(),
+        customer_cpf: (input.customer_cpf ?? "").trim(),
+        delivery_address_json: input.delivery_address ?? null,
+        delivery_fee: deliveryFee,
+        subtotal,
+        discount,
+        total,
+        payment_method: input.payment_method,
+        change_for:
+          input.payment_method === "dinheiro" ? input.change_for ?? null : null,
+        notes: (input.notes ?? "").trim(),
+        created_by: operator.id,
+        created_by_name: operator.full_name,
+        closed_at: closedAt,
+      })
+      .select("*")
+      .single();
+
+    if (orderErr || !insertedOrder) {
+      throw new Error(orderErr?.message ?? "Erro ao registrar venda no PDV.");
+    }
+
+    const { data: insertedItems, error: itemsErr } = await supabase
+      .from("order_items")
+      .insert(
+        resolvedItems.map((it) => ({
+          ...it,
+          order_id: insertedOrder.id,
+        }))
+      )
+      .select("*");
+    if (itemsErr) throw new Error(itemsErr.message);
+
+    if (isImmediateClose && openRegister && total > 0) {
+      await addCashMovement(operator, openRegister.id, {
+        type: "sale",
+        payment_method: mapCashPaymentMethod(input.payment_method),
+        amount: total,
+        description: `Pedido #${insertedOrder.order_number} (${ORIGIN_LABELS[origin]})`,
+        order_id: insertedOrder.id as string,
+      });
+    }
+
+    return normalizeAdminOrder(
+      {
+        ...(insertedOrder as Omit<Order, "items">),
+        items: (insertedItems ?? []) as OrderItem[],
+      },
+      operator
+    );
+  }
+
+  const created = await mutateLocalStore((state) => {
+    const orderNumber = state.nextOrderNumber++;
+    const orderId = `ord-${randomUUID().slice(0, 8)}`;
+    const publicCode = `FDP-${orderNumber}`;
+    const items: OrderItem[] = resolvedItems.map((it) => ({
+      ...it,
+      id: `oi-${randomUUID().slice(0, 8)}`,
+      order_id: orderId,
+    }));
+
+    const order: Order = {
+      id: orderId,
+      order_number: orderNumber,
+      public_code: publicCode,
+      register_id: openRegister?.id ?? null,
+      origin,
+      fulfillment_type: fulfillmentType,
+      campaign_id: null,
+      scheduled_for: null,
+      scheduled_slot: null,
+      status,
+      authorization_status: "none",
+      customer_name: (input.customer_name ?? "").trim(),
+      customer_phone: (input.customer_phone ?? "").trim(),
+      customer_cpf: (input.customer_cpf ?? "").trim(),
+      delivery_address_json: input.delivery_address ?? null,
+      delivery_fee: deliveryFee,
+      subtotal,
+      discount,
+      total,
+      payment_method: input.payment_method,
+      change_for:
+        input.payment_method === "dinheiro" ? input.change_for ?? null : null,
+      notes: (input.notes ?? "").trim(),
+      created_by: operator.id,
+      created_by_name: operator.full_name,
+      closed_at: closedAt,
+      created_at: now,
+      updated_at: now,
+      items,
+    };
+
+    state.orders.unshift(order);
+    return order;
+  });
+
+  if (isImmediateClose && openRegister && total > 0) {
+    await addCashMovement(operator, openRegister.id, {
+      type: "sale",
+      payment_method: mapCashPaymentMethod(input.payment_method),
+      amount: total,
+      description: `Pedido #${created.order_number} (${ORIGIN_LABELS[origin]})`,
+      order_id: created.id,
+    });
+  }
+
+  return normalizeAdminOrder(created, operator);
+}
+
+export async function updateOrderStatus(
+  operator: OperatorProfile,
+  orderId: string,
+  input: { status: OrderStatus; notes?: string }
+): Promise<Order> {
+  const existing = await getAdminOrderById(operator, orderId);
+  if (!existing) {
+    throw new Error("Pedido não encontrado.");
+  }
+
+  const isFinal = input.status === "finalizado";
+  const now = new Date().toISOString();
+  const openRegister = isFinal ? await getOpenCashRegister() : null;
+  const registerIdToBind =
+    existing.register_id ?? (isFinal ? openRegister?.id ?? null : null);
+
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const patch: Record<string, unknown> = {
+      status: input.status,
+      register_id: registerIdToBind,
+    };
+    if (input.notes !== undefined) patch.notes = input.notes.trim();
+    if (isFinal && !existing.closed_at) patch.closed_at = now;
+
+    const { data, error } = await supabase
+      .from("orders")
+      .update(patch)
+      .eq("id", orderId)
+      .select("*, order_items(*)")
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message ?? "Erro ao atualizar status.");
+    }
+
+    if (isFinal && openRegister && Number(existing.total) > 0) {
+      await addCashMovement(operator, openRegister.id, {
+        type: "sale",
+        payment_method: mapCashPaymentMethod(existing.payment_method),
+        amount: Number(existing.total),
+        description: `Pedido #${existing.order_number} (${ORIGIN_LABELS[existing.origin]})`,
+        order_id: existing.id,
+      });
+    }
+
+    return normalizeAdminOrder(
+      data as Omit<Order, "items"> & { order_items?: OrderItem[] },
+      operator
+    );
+  }
+
+  const updated = await mutateLocalStore((state) => {
+    const ord = state.orders.find((o) => o.id === orderId);
+    if (!ord) throw new Error("Pedido não encontrado.");
+    ord.status = input.status;
+    ord.register_id = registerIdToBind;
+    if (input.notes !== undefined) ord.notes = input.notes.trim();
+    if (isFinal && !ord.closed_at) ord.closed_at = now;
+    ord.updated_at = now;
+    return ord;
+  });
+
+  if (isFinal && openRegister && Number(updated.total) > 0) {
+    await addCashMovement(operator, openRegister.id, {
+      type: "sale",
+      payment_method: mapCashPaymentMethod(updated.payment_method),
+      amount: Number(updated.total),
+      description: `Pedido #${updated.order_number} (${ORIGIN_LABELS[updated.origin]})`,
+      order_id: updated.id,
+    });
+  }
+
+  return normalizeAdminOrder(updated, operator);
+}
+
+function formatBrPhoneForWhatsapp(rawPhone: string): string {
+  const digits = rawPhone.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("55") && digits.length >= 12) return digits;
+  return `55${digits}`;
+}
+
+export async function authorizeScheduledOrder(
+  operator: OperatorProfile,
+  orderId: string,
+  input: { decision: "approved" | "rejected"; reason?: string }
+): Promise<AuthorizeOrderResult> {
+  const [existing, store, campaigns] = await Promise.all([
+    getAdminOrderById(operator, orderId),
+    getStoreSettings(),
+    listCampaigns(false),
+  ]);
+
+  if (!existing) {
+    throw new Error("Encomenda não encontrada.");
+  }
+
+  const isApproved = input.decision === "approved";
+  const newStatus: OrderStatus = isApproved ? "autorizado" : "recusado";
+  const newAuthStatus = isApproved ? "approved" : "rejected";
+  const reason = (input.reason ?? "").trim();
+  const nextNotes =
+    !isApproved && reason
+      ? [existing.notes, `Motivo da recusa: ${reason}`].filter(Boolean).join(" | ")
+      : existing.notes;
+  const now = new Date().toISOString();
+
+  let updatedOrder: Order;
+
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("orders")
+      .update({
+        status: newStatus,
+        authorization_status: newAuthStatus,
+        notes: nextNotes,
+      })
+      .eq("id", orderId)
+      .select("*, order_items(*)")
+      .single();
+    if (error || !data) {
+      throw new Error(error?.message ?? "Erro ao processar autorização.");
+    }
+    updatedOrder = normalizeAdminOrder(
+      data as Omit<Order, "items"> & { order_items?: OrderItem[] },
+      operator
+    );
+  } else {
+    const localUpdated = await mutateLocalStore((state) => {
+      const ord = state.orders.find((o) => o.id === orderId);
+      if (!ord) throw new Error("Encomenda não encontrada.");
+      ord.status = newStatus;
+      ord.authorization_status = newAuthStatus;
+      ord.notes = nextNotes;
+      ord.updated_at = now;
+      return ord;
+    });
+    updatedOrder = normalizeAdminOrder(localUpdated, operator);
+  }
+
+  const campaign =
+    campaigns.find((c) => c.id === updatedOrder.campaign_id) ??
+    campaigns.find((c) => c.active) ??
+    null;
+
+  const depositPercent = campaign?.deposit_percent ?? 50;
+  const depositAmount = Number(
+    ((updatedOrder.total * depositPercent) / 100).toFixed(2)
+  );
+  const dateLabel = updatedOrder.scheduled_for
+    ? updatedOrder.scheduled_for.slice(0, 10).split("-").reverse().join("/")
+    : "data combinada";
+  const slotLabel = updatedOrder.scheduled_slot || "horário combinado";
+  const fmtMoney = (v: number) =>
+    `R$ ${v.toFixed(2).replace(".", ",")}`;
+
+  let whatsappMessage: string;
+  if (isApproved) {
+    const template =
+      campaign?.whatsapp_template ||
+      "Olá {cliente}! Sua encomenda {codigo} da Família do Pudim foi AUTORIZADA para {data} ({turno}). Valor total: {total}. Para confirmar, envie o sinal de {sinal} via Pix: {pix}";
+    whatsappMessage = template
+      .replace(/\{cliente\}/g, updatedOrder.customer_name || "cliente")
+      .replace(/\{codigo\}/g, updatedOrder.public_code)
+      .replace(/\{data\}/g, dateLabel)
+      .replace(/\{turno\}/g, slotLabel)
+      .replace(/\{total\}/g, fmtMoney(updatedOrder.total))
+      .replace(/\{sinal\}/g, fmtMoney(depositAmount))
+      .replace(/\{pix\}/g, store.pix_key);
+  } else {
+    whatsappMessage = `Olá ${updatedOrder.customer_name || "cliente"}! Infelizmente não conseguimos confirmar sua encomenda ${updatedOrder.public_code} para ${dateLabel} (${slotLabel}).${reason ? ` Motivo: ${reason}.` : ""} Entre em contato para vermos outro horário!`;
+  }
+
+  const waPhone = formatBrPhoneForWhatsapp(updatedOrder.customer_phone);
+  const whatsappUrl = waPhone
+    ? `https://wa.me/${waPhone}?text=${encodeURIComponent(whatsappMessage)}`
+    : `https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`;
+
+  return {
+    order: updatedOrder,
+    whatsappMessage,
+    whatsappUrl,
   };
 }
 

@@ -44,21 +44,21 @@ const NAV_ITEMS = [
     label: "PDV / Caixa Rápido",
     icon: ShoppingBag,
     adminOnly: false,
-    ready: false,
+    ready: true,
   },
   {
     href: "/admin/pedidos",
     label: "Pedidos & Natal",
     icon: ClipboardList,
     adminOnly: false,
-    ready: false,
+    ready: true,
   },
   {
     href: "/admin/caixa",
     label: "Caixa",
     icon: Vault,
     adminOnly: false,
-    ready: false,
+    ready: true,
   },
   {
     href: "/admin/campanhas",
@@ -163,7 +163,7 @@ export function AdminShell({
                 onClick={() => setMobileOpen(false)}
                 className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
                   active
-                    ? "bg-primary text-white"
+                    ? "bg-accent text-white shadow-sm"
                     : "text-[#E6D9CB] hover:bg-white/10 hover:text-white"
                 }`}
               >
@@ -231,14 +231,14 @@ export function AdminShell({
   return (
     <div className="min-h-screen bg-bg text-ink lg:grid lg:grid-cols-[260px_1fr]">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:sticky lg:top-0 lg:block lg:h-screen">
+      <aside className="no-print hidden lg:sticky lg:top-0 lg:block lg:h-screen">
         {sidebarContent}
       </aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-50 flex lg:hidden"
+          className="no-print fixed inset-0 z-50 flex lg:hidden"
           onClick={() => setMobileOpen(false)}
         >
           <div
@@ -263,7 +263,7 @@ export function AdminShell({
       {/* Main Content */}
       <div className="flex min-w-0 flex-col">
         {/* Mobile Top Bar */}
-        <header className="flex items-center justify-between border-b border-border bg-surface px-4 py-3 lg:hidden">
+        <header className="no-print flex items-center justify-between border-b border-border bg-surface px-4 py-3 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}

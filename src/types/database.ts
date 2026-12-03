@@ -249,3 +249,67 @@ export interface ImportResult {
   skipped: number;
   errors: string[];
 }
+
+export type CashRegisterStatus = "open" | "closed";
+
+export type CashMovementType = "sale" | "supply" | "bleed" | "expense";
+
+export type CashPaymentMethod =
+  | "dinheiro"
+  | "credito"
+  | "debito"
+  | "pix"
+  | "outros";
+
+export interface CashRegister {
+  id: string;
+  code: number;
+  opened_by: string;
+  opened_by_name: string;
+  opened_at: string;
+  opening_balance: number;
+  opening_note: string;
+  closed_by: string | null;
+  closed_by_name: string | null;
+  closed_at: string | null;
+  expected_balance: number | null;
+  reported_balance: number | null;
+  status: CashRegisterStatus;
+}
+
+export interface CashMovement {
+  id: string;
+  register_id: string;
+  order_id: string | null;
+  type: CashMovementType;
+  payment_method: CashPaymentMethod;
+  amount: number;
+  description: string;
+  created_by: string | null;
+  created_by_name: string;
+  created_at: string;
+}
+
+export interface CashRegisterSummary {
+  opening_balance: number;
+  total_sales: number;
+  total_supplies: number;
+  total_bleeds: number;
+  total_expenses: number;
+  total_inflows: number;
+  total_outflows: number;
+  by_payment_method: Record<CashPaymentMethod, number>;
+  expected_cash_balance: number;
+  expected_total_balance: number;
+}
+
+export interface CashRegisterWithDetails extends CashRegister {
+  movements: CashMovement[];
+  summary: CashRegisterSummary;
+}
+
+export interface AuthorizeOrderResult {
+  order: Order;
+  whatsappMessage: string;
+  whatsappUrl: string;
+}
