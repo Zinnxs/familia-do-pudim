@@ -82,6 +82,13 @@ const PAYMENT_OPTIONS: {
   { value: "debito", label: "Débito" },
 ];
 
+function createIntentKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `pdv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function PdvClient({
   categories,
   products,
@@ -94,6 +101,7 @@ export function PdvClient({
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [lines, setLines] = useState<PdvCartLine[]>([]);
+  const [saleIntentKey, setSaleIntentKey] = useState<string>(() => createIntentKey());
   const [origin, setOrigin] = useState<Exclude<OrderOrigin, "catalog">>("pdv");
   const [fulfillment, setFulfillment] = useState<
     "counter" | "dine_in" | "pickup" | "delivery"
@@ -171,6 +179,7 @@ export function PdvClient({
       const addonsSum = addons.reduce((s, a) => s + a.price, 0);
       const unitTotal = Number((product.sale_price + addonsSum).toFixed(2));
 
+      setSaleIntentKey(createIntentKey());
       setLines((prev) => {
         const idx = prev.findIndex((l) => l.key === lineKey);
         if (idx >= 0) {
@@ -227,6 +236,7 @@ export function PdvClient({
   }
 
   function updateQty(key: string, delta: number) {
+    setSaleIntentKey(createIntentKey());
     setLines((prev) =>
       prev
         .map((l) => (l.key === key ? { ...l, quantity: l.quantity + delta } : l))
@@ -241,7 +251,10 @@ export function PdvClient({
     try {
       const res = await fetch("/api/admin/pdv/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": saleIntentKey,
+        },
         body: JSON.stringify({
           origin,
           fulfillment_type: fulfillment,
@@ -273,6 +286,7 @@ export function PdvClient({
       const createdOrder = json.order as Order;
       setLastOrder(createdOrder);
       setLines([]);
+      setSaleIntentKey(createIntentKey());
       setReceivedCash("");
       setDiscountInput("0");
       setDeliveryFeeInput("0");
@@ -282,7 +296,6 @@ export function PdvClient({
       setOrderNotes("");
       setShowCustomerBox(false);
 
-      // Refresh open register summary silently
       const regRes = await fetch("/api/admin/cash-register");
       if (regRes.ok) {
         const regJson = await regRes.json();
@@ -296,6 +309,7 @@ export function PdvClient({
   }, [
     lines,
     submitting,
+    saleIntentKey,
     origin,
     fulfillment,
     customerName,
@@ -308,20 +322,22 @@ export function PdvClient({
     orderNotes,
   ]);
 
-  // Keyboard shortcuts: F2 finalize, ESC clear search
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "F2") {
         e.preventDefault();
         void handleFinalizeSale();
       } else if (e.key === "Escape") {
-        setSearch("");
-        setAddonProduct(null);
+        if (addonProduct) {
+          setAddonProduct(null);
+        } else {
+          setSearch("");
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [handleFinalizeSale]);
+  }, [handleFinalizeSale, addonProduct]);
 
   function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter") return;
@@ -339,38 +355,52 @@ export function PdvClient({
     }
   }
 
+  const totalItemsCount = lines.reduce((s, l) => s + l.quantity, 0);
+
   return (
     <>
-      <div className="no-print space-y-5">
-        {/* Top bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="font-display text-3xl font-bold text-ink">
+      <div className="no-print flex flex-col gap-3 lg:h-full lg:min-h-0">
+        {/* Compact Top Header */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-3">
+            <h1 className="font-display text-2xl font-bold leading-none text-ink">
               PDV Rápido (Balcão)
             </h1>
-            <p className="text-sm text-[#5C493E]">
-              Busque por nome ou Código PDV · <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-xs">Enter</kbd> adiciona ·{" "}
-              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-xs">F2</kbd> finaliza venda
+            <p className="text-xs text-muted">
+              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px]">
+                Enter
+              </kbd>{" "}
+              adiciona ·{" "}
+              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px]">
+                F2
+              </kbd>{" "}
+              finaliza ·{" "}
+              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px]">
+                Esc
+              </kbd>{" "}
+              limpa
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             {openRegister ? (
               <Link
                 href="/admin/caixa"
-                className="inline-flex items-center gap-2 rounded-full bg-[#E8F5E9] px-3.5 py-1.5 text-xs font-semibold text-success"
+                className="inline-flex items-center gap-2 rounded-full border border-success/25 bg-[#E8F5E9] px-3 py-1 text-xs font-semibold text-success-ink"
               >
-                <span className="h-2 w-2 rounded-full bg-success" />
+                <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
                 Caixa #{openRegister.code} Aberto ·{" "}
-                {formatBRL(openRegister.summary.expected_total_balance)}
+                <span className="font-mono">
+                  {formatBRL(openRegister.summary.expected_total_balance)}
+                </span>
               </Link>
             ) : (
               <Link
                 href="/admin/caixa"
-                className="inline-flex items-center gap-2 rounded-full border border-warning/40 bg-[#FEF3C7] px-3.5 py-1.5 text-xs font-semibold text-warning hover:bg-[#FDE68A]"
+                className="inline-flex items-center gap-2 rounded-full border border-warning/40 bg-[#FEF3C7] px-3 py-1 text-xs font-semibold text-warning-ink hover:bg-[#FDE68A]"
               >
-                <Vault className="h-3.5 w-3.5" />
-                Caixa fechado — Abrir caixa antes de iniciar
+                <Vault className="h-3.5 w-3.5" aria-hidden="true" />
+                Caixa fechado — Abrir caixa
               </Link>
             )}
           </div>
@@ -378,35 +408,37 @@ export function PdvClient({
 
         {/* Last Order Success Banner */}
         {lastOrder && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-success/30 bg-[#E8F5E9] px-4 py-3 text-sm text-ink">
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-5 w-5 text-success" />
-              <div>
-                <span className="font-bold">
-                  Venda {lastOrder.public_code} registrada com sucesso!
-                </span>{" "}
-                <span className="font-mono text-xs text-[#5C493E]">
-                  Total {formatBRL(lastOrder.total)} ·{" "}
-                  {lastOrder.status === "finalizado"
-                    ? "Lançada no caixa"
-                    : "Enviada para fila de pedidos"}
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-success/30 bg-[#E8F5E9] px-3.5 py-2 text-xs text-ink"
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-success-ink" />
+              <span>
+                <strong>Venda {lastOrder.public_code} registrada!</strong> Total{" "}
+                <span className="font-mono font-bold">
+                  {formatBRL(lastOrder.total)}
                 </span>
-              </div>
+                {lastOrder.status === "finalizado"
+                  ? " · Lançada no caixa"
+                  : " · Enviada p/ pedidos"}
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setPrintOrder(lastOrder)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-brand-deep"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-xs font-semibold text-white hover:bg-brand-deep"
               >
                 <Printer className="h-3.5 w-3.5" />
-                Imprimir Cupom 80mm
+                Imprimir 80mm
               </button>
               <button
                 type="button"
                 onClick={() => setLastOrder(null)}
-                className="cursor-pointer rounded-lg p-1 text-[#5C493E] hover:bg-black/5"
-                aria-label="Fechar aviso"
+                aria-label="Fechar aviso de venda registrada"
+                className="cursor-pointer rounded-lg p-1 text-muted hover:bg-black/5 hover:text-ink"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -414,26 +446,37 @@ export function PdvClient({
           </div>
         )}
 
-        {/* Two Column PDV Workspace */}
-        <div className="grid gap-5 xl:grid-cols-[1fr_410px]">
-          {/* LEFT: Search, Categories & Product Grid */}
-          <div className="space-y-4">
-            <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-accent" />
+        {/* Two Column Desktop App Workspace */}
+        <div className="grid gap-3.5 lg:min-h-0 lg:flex-1 lg:grid-cols-[1fr_360px] xl:grid-cols-[1fr_390px]">
+          {/* LEFT: Search, Categories & Scrollable Product Grid */}
+          <section
+            aria-label="Catálogo rápido do PDV"
+            className="flex flex-col gap-2.5 lg:h-full lg:min-h-0"
+          >
+            <div className="relative shrink-0">
+              <label htmlFor="pdv-search" className="sr-only">
+                Buscar produto por Código PDV ou nome
+              </label>
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-accent-ink"
+                aria-hidden="true"
+              />
               <input
+                id="pdv-search"
                 ref={searchInputRef}
-                type="text"
+                type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
                 placeholder="Digite o Código PDV (ex: 232, 271) ou nome do produto..."
-                className="w-full rounded-2xl border-2 border-accent/60 bg-surface py-3.5 pr-12 pl-11 text-sm font-medium text-ink shadow-xs outline-none transition focus:border-primary"
+                className="w-full rounded-xl border-2 border-accent/60 bg-surface py-2.5 pr-10 pl-10 text-sm font-medium text-ink shadow-xs outline-none transition focus:border-primary"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch("")}
-                  className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer rounded-lg p-1 text-muted hover:text-ink"
+                  aria-label="Limpar busca de produto"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer rounded-lg p-1 text-muted hover:text-ink"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -441,14 +484,19 @@ export function PdvClient({
             </div>
 
             {/* Category Pills */}
-            <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+            <div
+              role="group"
+              aria-label="Filtrar por categoria"
+              className="no-scrollbar flex shrink-0 gap-1.5 overflow-x-auto pb-0.5"
+            >
               <button
                 type="button"
+                aria-pressed={selectedCategory === "all"}
                 onClick={() => setSelectedCategory("all")}
-                className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
                   selectedCategory === "all"
                     ? "bg-primary text-white"
-                    : "border border-border bg-surface text-[#5C493E] hover:border-primary/40"
+                    : "border border-border bg-surface text-muted hover:border-primary/40 hover:text-ink"
                 }`}
               >
                 Todos ({activeProducts.length})
@@ -459,11 +507,12 @@ export function PdvClient({
                   <button
                     key={cat.id}
                     type="button"
+                    aria-pressed={selectedCategory === cat.id}
                     onClick={() => setSelectedCategory(cat.id)}
-                    className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
                       selectedCategory === cat.id
                         ? "bg-primary text-white"
-                        : "border border-border bg-surface text-[#5C493E] hover:border-primary/40"
+                        : "border border-border bg-surface text-muted hover:border-primary/40 hover:text-ink"
                     }`}
                   >
                     {cat.name}
@@ -471,60 +520,66 @@ export function PdvClient({
                 ))}
             </div>
 
-            {/* Grid of Products */}
-            {visibleProducts.length === 0 ? (
-              <div className="rounded-2xl border border-border bg-surface p-10 text-center text-sm text-muted">
-                Nenhum produto encontrado para &ldquo;{search}&rdquo;.
-              </div>
-            ) : (
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {visibleProducts.map((product) => (
-                  <button
-                    key={product.id}
-                    type="button"
-                    onClick={() => handleProductClick(product)}
-                    className="group flex cursor-pointer flex-col justify-between rounded-2xl border border-border bg-surface p-4 text-left transition hover:-translate-y-0.5 hover:border-accent hover:shadow-md"
-                  >
-                    <div>
-                      <div className="mb-2 flex items-center justify-between gap-2">
-                        <span className="rounded-md bg-[#F3E8CE] px-2 py-0.5 font-mono text-[11px] font-bold text-accent-hover">
-                          {product.pdv_code
-                            ? `PDV ${product.pdv_code}`
-                            : "SEM CÓD."}
-                        </span>
-                        <span className="rounded-full bg-bg px-2 py-0.5 text-[11px] font-bold text-primary group-hover:bg-primary group-hover:text-white">
-                          +1
-                        </span>
+            {/* Scrollable Grid */}
+            <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+              {visibleProducts.length === 0 ? (
+                <div className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-muted">
+                  Nenhum produto encontrado para &ldquo;{search}&rdquo;.
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 2xl:grid-cols-4">
+                  {visibleProducts.map((product) => (
+                    <button
+                      key={product.id}
+                      type="button"
+                      onClick={() => handleProductClick(product)}
+                      className="group flex cursor-pointer flex-col justify-between rounded-xl border border-border bg-surface p-3 text-left transition hover:border-accent hover:shadow-sm"
+                    >
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                          <span className="rounded bg-[#F3E8CE] px-1.5 py-0.5 font-mono text-[10px] font-bold text-accent-ink">
+                            {product.pdv_code
+                              ? `PDV ${product.pdv_code}`
+                              : "SEM CÓD."}
+                          </span>
+                          <span className="rounded-full bg-bg px-2 py-0.5 text-[10px] font-bold text-primary group-hover:bg-primary group-hover:text-white">
+                            +1
+                          </span>
+                        </div>
+                        <p className="line-clamp-2 text-[13px] font-semibold leading-snug text-ink">
+                          {product.name}
+                        </p>
                       </div>
-                      <p className="line-clamp-2 text-sm font-semibold text-ink">
-                        {product.name}
+                      <p className="mt-2 font-mono text-sm font-bold text-brand-deep">
+                        {formatBRL(product.sale_price)}
                       </p>
-                    </div>
-                    <p className="mt-3 font-mono text-base font-bold text-brand-deep">
-                      {formatBRL(product.sale_price)}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
 
-          {/* RIGHT: Fixed Order Slip (Comanda) */}
-          <aside className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-5 shadow-sm xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)]">
-            <div className="space-y-4 overflow-y-auto pr-0.5">
-              {/* Optional Customer Banner */}
-              <div className="rounded-xl border border-success/25 bg-[#E8F5E9] px-3 py-2">
+          {/* RIGHT: Viewport-Locked Order Slip (Comanda) */}
+          <aside
+            aria-label="Comanda da venda atual"
+            className="flex flex-col rounded-2xl border border-border bg-surface p-3.5 shadow-sm lg:h-full lg:min-h-0"
+          >
+            {/* Top Controls (Compact, fixed) */}
+            <div className="shrink-0 space-y-2">
+              <div className="rounded-xl border border-success/25 bg-[#E8F5E9] px-3 py-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-success">
+                  <span className="text-xs font-semibold text-success-ink">
                     ✓ Cliente não obrigatório
                   </span>
                   <button
                     type="button"
+                    aria-expanded={showCustomerBox}
                     onClick={() => setShowCustomerBox((v) => !v)}
                     className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline"
                   >
-                    <UserPlus className="h-3.5 w-3.5" />
-                    {showCustomerBox ? "Ocultar" : "Vincular cliente / CPF"}
+                    <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    {showCustomerBox ? "Ocultar" : "Vincular cliente"}
                     {showCustomerBox ? (
                       <ChevronUp className="h-3 w-3" />
                     ) : (
@@ -534,206 +589,258 @@ export function PdvClient({
                 </div>
 
                 {showCustomerBox && (
-                  <div className="mt-2.5 space-y-2 border-t border-success/20 pt-2.5">
+                  <div className="mt-2 space-y-1.5 border-t border-success/20 pt-2">
+                    <label htmlFor="pdv-customer-name" className="sr-only">
+                      Nome do cliente
+                    </label>
                     <input
+                      id="pdv-customer-name"
                       type="text"
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
                       placeholder="Nome do cliente (opcional)"
                       className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs outline-none focus:border-primary"
                     />
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        value={customerPhone}
-                        onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="WhatsApp (opcional)"
-                        className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs outline-none focus:border-primary"
-                      />
-                      <input
-                        type="text"
-                        value={customerCpf}
-                        onChange={(e) => setCustomerCpf(e.target.value)}
-                        placeholder="CPF na Nota (opc.)"
-                        className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary"
-                      />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label htmlFor="pdv-customer-phone" className="sr-only">
+                          WhatsApp do cliente
+                        </label>
+                        <input
+                          id="pdv-customer-phone"
+                          type="text"
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          placeholder="WhatsApp (opc.)"
+                          className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="pdv-customer-cpf" className="sr-only">
+                          CPF na Nota
+                        </label>
+                        <input
+                          id="pdv-customer-cpf"
+                          type="text"
+                          value={customerCpf}
+                          onChange={(e) => setCustomerCpf(e.target.value)}
+                          placeholder="CPF Nota (opc.)"
+                          className="w-full rounded-lg border border-border bg-surface px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary"
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Origin & Fulfillment */}
-              <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-accent">
-                  Origem & Atendimento
-                </p>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {ORIGIN_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setOrigin(opt.value)}
-                      className={`cursor-pointer rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
-                        origin === opt.value
-                          ? "border-ink bg-ink text-white"
-                          : "border-border bg-bg text-[#5C493E] hover:border-primary/40"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {FULFILLMENT_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setFulfillment(opt.value)}
-                      className={`cursor-pointer rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition ${
-                        fulfillment === opt.value
-                          ? "border-primary bg-primary text-white"
-                          : "border-border bg-surface text-[#5C493E]"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Cart Items */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-accent">
-                    Itens da Comanda ({lines.reduce((s, l) => s + l.quantity, 0)})
-                  </p>
-                  {lines.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setLines([])}
-                      className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-danger hover:underline"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      Limpar
-                    </button>
-                  )}
-                </div>
-
-                {lines.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-border bg-bg/60 px-4 py-7 text-center">
-                    <ShoppingBag className="mx-auto h-6 w-6 text-muted" />
-                    <p className="mt-1.5 text-xs text-muted">
-                      Clique nos produtos ao lado ou digite o Código PDV.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="max-h-56 space-y-2 overflow-y-auto rounded-xl border border-border bg-bg p-2.5">
-                    {lines.map((line) => (
-                      <div
-                        key={line.key}
-                        className="flex items-start justify-between gap-2 rounded-lg bg-surface p-2.5 shadow-2xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-xs font-semibold text-ink">
-                            {line.product.pdv_code && (
-                              <span className="mr-1 font-mono text-[10px] text-accent">
-                                [{line.product.pdv_code}]
-                              </span>
-                            )}
-                            {line.product.name}
-                          </p>
-                          {line.addons.length > 0 && (
-                            <p className="text-[10px] text-[#5C493E]">
-                              + {line.addons.map((a) => a.name).join(", ")}
-                            </p>
-                          )}
-                          <p className="mt-0.5 font-mono text-[11px] font-bold text-brand-deep">
-                            {formatBRL(line.unitTotal * line.quantity)}
-                          </p>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => updateQty(line.key, -1)}
-                            className="cursor-pointer rounded-md border border-border bg-bg p-1 text-ink hover:bg-border/40"
-                          >
-                            <Minus className="h-3 w-3" />
-                          </button>
-                          <span className="w-5 text-center font-mono text-xs font-bold">
-                            {line.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => updateQty(line.key, 1)}
-                            className="cursor-pointer rounded-md border border-border bg-bg p-1 text-ink hover:bg-border/40"
-                          >
-                            <Plus className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Delivery Fee / Discount / Notes */}
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-[#5C493E]">
+                  <label
+                    htmlFor="pdv-origin"
+                    className="mb-0.5 block text-[11px] font-semibold text-muted"
+                  >
+                    Origem
+                  </label>
+                  <select
+                    id="pdv-origin"
+                    value={origin}
+                    onChange={(e) =>
+                      setOrigin(
+                        e.target.value as Exclude<OrderOrigin, "catalog">
+                      )
+                    }
+                    className="w-full rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs font-semibold text-ink outline-none focus:border-primary"
+                  >
+                    {ORIGIN_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="pdv-fulfillment"
+                    className="mb-0.5 block text-[11px] font-semibold text-muted"
+                  >
+                    Atendimento
+                  </label>
+                  <select
+                    id="pdv-fulfillment"
+                    value={fulfillment}
+                    onChange={(e) =>
+                      setFulfillment(
+                        e.target.value as
+                          | "counter"
+                          | "dine_in"
+                          | "pickup"
+                          | "delivery"
+                      )
+                    }
+                    className="w-full rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs font-semibold text-ink outline-none focus:border-primary"
+                  >
+                    {FULFILLMENT_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-0.5">
+                <span className="text-xs font-bold text-ink">
+                  Itens da Comanda ({totalItemsCount})
+                </span>
+                {lines.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLines([]);
+                      setSaleIntentKey(createIntentKey());
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-danger hover:underline"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    Limpar
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Middle: Only Scrollable Zone in Comanda */}
+            <div className="my-2 min-h-[110px] flex-1 overflow-y-auto pr-0.5">
+              {lines.length === 0 ? (
+                <div className="flex h-full min-h-[110px] flex-col items-center justify-center rounded-xl border border-dashed border-border bg-bg/60 px-3 py-4 text-center">
+                  <ShoppingBag className="h-5 w-5 text-muted" aria-hidden="true" />
+                  <p className="mt-1 text-xs text-muted">
+                    Clique nos produtos ou digite o Código PDV.
+                  </p>
+                </div>
+              ) : (
+                <ul className="space-y-1.5 rounded-xl border border-border bg-bg p-2">
+                  {lines.map((line) => (
+                    <li
+                      key={line.key}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-surface p-2 shadow-2xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold text-ink">
+                          {line.product.pdv_code && (
+                            <span className="mr-1 font-mono text-[10px] text-accent-ink">
+                              [{line.product.pdv_code}]
+                            </span>
+                          )}
+                          {line.product.name}
+                        </p>
+                        {line.addons.length > 0 && (
+                          <p className="truncate text-[10px] text-muted">
+                            + {line.addons.map((a) => a.name).join(", ")}
+                          </p>
+                        )}
+                        <p className="font-mono text-[11px] font-bold text-brand-deep">
+                          {formatBRL(line.unitTotal * line.quantity)}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => updateQty(line.key, -1)}
+                          aria-label={`Diminuir quantidade de ${line.product.name}`}
+                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border bg-bg text-ink hover:bg-border/40"
+                        >
+                          <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <span className="w-5 text-center font-mono text-xs font-bold">
+                          {line.quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateQty(line.key, 1)}
+                          aria-label={`Aumentar quantidade de ${line.product.name}`}
+                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border border-border bg-bg text-ink hover:bg-border/40"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* Bottom Payment & Finalize (Always Visible) */}
+            <div className="shrink-0 space-y-2 border-t border-border pt-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label
+                    htmlFor="pdv-discount"
+                    className="mb-0.5 block text-[11px] font-semibold text-muted"
+                  >
                     Desconto (R$)
                   </label>
                   <input
+                    id="pdv-discount"
                     type="text"
                     value={discountInput}
                     onChange={(e) => setDiscountInput(e.target.value)}
-                    className="w-full rounded-lg border border-border bg-bg px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary"
+                    className="w-full rounded-lg border border-border bg-bg px-2.5 py-1 font-mono text-xs outline-none focus:border-primary"
                   />
                 </div>
                 {fulfillment === "delivery" ? (
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-[#5C493E]">
+                    <label
+                      htmlFor="pdv-delivery-fee"
+                      className="mb-0.5 block text-[11px] font-semibold text-muted"
+                    >
                       Taxa Entrega (R$)
                     </label>
                     <input
+                      id="pdv-delivery-fee"
                       type="text"
                       value={deliveryFeeInput}
                       onChange={(e) => setDeliveryFeeInput(e.target.value)}
-                      className="w-full rounded-lg border border-border bg-bg px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary"
+                      className="w-full rounded-lg border border-border bg-bg px-2.5 py-1 font-mono text-xs outline-none focus:border-primary"
                     />
                   </div>
                 ) : (
                   <div>
-                    <label className="mb-1 block text-[11px] font-medium text-[#5C493E]">
-                      Observação rápida
+                    <label
+                      htmlFor="pdv-notes"
+                      className="mb-0.5 block text-[11px] font-semibold text-muted"
+                    >
+                      Observação
                     </label>
                     <input
+                      id="pdv-notes"
                       type="text"
                       value={orderNotes}
                       onChange={(e) => setOrderNotes(e.target.value)}
                       placeholder="Ex: Sem calda..."
-                      className="w-full rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs outline-none focus:border-primary"
+                      className="w-full rounded-lg border border-border bg-bg px-2.5 py-1 text-xs outline-none focus:border-primary"
                     />
                   </div>
                 )}
               </div>
 
-              {/* Payment Method */}
-              <div className="space-y-2">
-                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-accent">
-                  <CreditCard className="h-3.5 w-3.5" />
-                  Forma de Pagamento
-                </p>
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted">
+                  <CreditCard className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  Pagamento
+                </div>
                 <div className="grid grid-cols-4 gap-1.5">
                   {PAYMENT_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
                       type="button"
+                      aria-pressed={paymentMethod === opt.value}
                       onClick={() => setPaymentMethod(opt.value)}
-                      className={`cursor-pointer rounded-lg border px-2 py-2 text-xs font-semibold transition ${
+                      className={`cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
                         paymentMethod === opt.value
                           ? "border-primary bg-primary text-white"
-                          : "border-border bg-bg text-[#5C493E]"
+                          : "border-border bg-bg text-muted hover:text-ink"
                       }`}
                     >
                       {opt.label}
@@ -742,27 +849,30 @@ export function PdvClient({
                 </div>
 
                 {paymentMethod === "dinheiro" && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-bg px-3 py-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-[#5C493E]">Recebido R$</span>
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-bg px-2.5 py-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <label htmlFor="pdv-cash-received" className="text-[11px] text-muted">
+                        Recebido R$
+                      </label>
                       <input
+                        id="pdv-cash-received"
                         type="text"
                         value={receivedCash}
                         onChange={(e) => setReceivedCash(e.target.value)}
                         placeholder={total.toFixed(2)}
-                        className="w-20 rounded-md border border-border bg-surface px-2 py-1 font-mono text-xs font-bold outline-none focus:border-primary"
+                        className="w-20 rounded border border-border bg-surface px-2 py-0.5 font-mono text-xs font-bold outline-none focus:border-primary"
                       />
                     </div>
                     <div className="text-right">
-                      <span className="text-[11px] text-[#5C493E]">Troco: </span>
-                      <span className="font-mono text-xs font-bold text-success">
+                      <span className="text-[11px] text-muted">Troco: </span>
+                      <span className="font-mono text-xs font-bold text-success-ink">
                         {formatBRL(changeAmount)}
                       </span>
                     </div>
                   </div>
                 )}
 
-                <label className="flex cursor-pointer items-center justify-between rounded-xl border border-accent/40 bg-[#F3E8CE]/60 px-3 py-2">
+                <label className="flex cursor-pointer items-center justify-between rounded-lg border border-accent/40 bg-[#F3E8CE]/60 px-2.5 py-1.5">
                   <span className="flex items-center gap-2 text-xs font-semibold text-brand-deep">
                     <input
                       type="checkbox"
@@ -772,47 +882,36 @@ export function PdvClient({
                     />
                     Emitir NFC-e (SEFAZ-RJ)
                   </span>
-                  <span className="text-[10px] font-medium text-accent-hover">
-                    Integração Sprint 4
+                  <span className="text-[10px] font-semibold text-accent-ink">
+                    Sprint 4
                   </span>
                 </label>
               </div>
-            </div>
 
-            {/* Footer Totals & Submit */}
-            <div className="mt-4 space-y-3 border-t border-border pt-3">
               {error && (
-                <p className="rounded-lg bg-[#FEE2E2] px-3 py-2 text-xs font-medium text-danger">
+                <p
+                  role="alert"
+                  className="rounded-lg bg-[#FEE2E2] px-3 py-1.5 text-xs font-medium text-danger"
+                >
                   {error}
                 </p>
               )}
-
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-[#5C493E]">
-                  {fulfillment === "counter" || fulfillment === "dine_in"
-                    ? "Total da Venda (Balcão)"
-                    : "Total do Pedido"}
-                </span>
-                <span className="font-mono text-2xl font-bold text-brand-deep">
-                  {formatBRL(total)}
-                </span>
-              </div>
 
               <button
                 type="button"
                 disabled={lines.length === 0 || submitting}
                 onClick={() => void handleFinalizeSale()}
-                className="flex w-full cursor-pointer items-center justify-between rounded-xl bg-success px-4 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#236426] disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex w-full cursor-pointer items-center justify-between rounded-xl bg-success px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-success-ink disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <span className="flex items-center gap-2">
                   {submitting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Receipt className="h-4 w-4" />
+                    <Receipt className="h-4 w-4" aria-hidden="true" />
                   )}
                   Finalizar Venda [F2]
                 </span>
-                <span className="font-mono">{formatBRL(total)}</span>
+                <span className="font-mono text-base">{formatBRL(total)}</span>
               </button>
             </div>
           </aside>
@@ -826,22 +925,29 @@ export function PdvClient({
           onClick={() => setAddonProduct(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pdv-addon-modal-title"
             className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-accent">
-                  <Sparkles className="h-3 w-3" /> Complementos
+                <p className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-accent-ink">
+                  <Sparkles className="h-3 w-3" aria-hidden="true" /> Complementos
                 </p>
-                <h2 className="font-display text-2xl font-bold text-ink">
+                <h2
+                  id="pdv-addon-modal-title"
+                  className="font-display text-2xl font-bold text-ink"
+                >
                   {addonProduct.name}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setAddonProduct(null)}
-                className="cursor-pointer rounded-lg p-1 text-muted hover:text-ink"
+                aria-label="Fechar seleção de complementos"
+                className="cursor-pointer rounded-lg p-1.5 text-muted hover:bg-bg hover:text-ink"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -850,7 +956,7 @@ export function PdvClient({
             <div className="mt-4 max-h-72 space-y-4 overflow-y-auto">
               {(addonProduct.addon_groups ?? []).map((grp) => (
                 <div key={grp.id} className="space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-wide text-[#5C493E]">
+                  <p className="text-xs font-bold uppercase tracking-wide text-muted">
                     {grp.name}
                   </p>
                   {grp.items
@@ -891,10 +997,14 @@ export function PdvClient({
               ))}
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[#5C493E]">
+                <label
+                  htmlFor="pdv-addon-notes"
+                  className="mb-1 block text-xs font-medium text-muted"
+                >
                   Observação do item
                 </label>
                 <input
+                  id="pdv-addon-notes"
                   type="text"
                   value={addonNotes}
                   onChange={(e) => setAddonNotes(e.target.value)}
@@ -908,7 +1018,7 @@ export function PdvClient({
               <button
                 type="button"
                 onClick={() => setAddonProduct(null)}
-                className="cursor-pointer rounded-xl border border-border px-4 py-2 text-xs font-semibold text-[#5C493E]"
+                className="cursor-pointer rounded-xl border border-border px-4 py-2 text-xs font-semibold text-muted hover:text-ink"
               >
                 Cancelar
               </button>
@@ -924,7 +1034,6 @@ export function PdvClient({
         </div>
       )}
 
-      {/* 80mm Receipt Modal */}
       {printOrder && (
         <OrderReceiptModal
           order={printOrder}

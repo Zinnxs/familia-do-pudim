@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Image from "next/image";
 import { Printer, X } from "lucide-react";
 import { formatBRL } from "@/lib/utils";
@@ -38,6 +39,14 @@ export function OrderReceiptModal({
   store,
   onClose,
 }: OrderReceiptModalProps) {
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   const createdAt = new Date(order.created_at).toLocaleString("pt-BR", {
     timeZone: "America/Sao_Paulo",
   });
@@ -55,13 +64,19 @@ export function OrderReceiptModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="order-receipt-modal-title"
         className="print-modal-shell flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-bg shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Modal Chrome (hidden when printing) */}
         <div className="no-print flex items-center justify-between border-b border-border bg-surface px-5 py-3.5">
           <div>
-            <p className="font-display text-xl font-bold text-ink">
+            <p
+              id="order-receipt-modal-title"
+              className="font-display text-xl font-bold text-ink"
+            >
               Pré-visualização Cupom 80mm
             </p>
             <p className="font-mono text-xs text-muted">
@@ -280,6 +295,14 @@ export function CashRegisterReceiptModal({
   store,
   onClose,
 }: CashRegisterReceiptModalProps) {
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   const openedAt = new Date(register.opened_at).toLocaleString("pt-BR", {
     timeZone: "America/Sao_Paulo",
   });
@@ -295,12 +318,18 @@ export function CashRegisterReceiptModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cash-receipt-modal-title"
         className="print-modal-shell flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-bg shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="no-print flex items-center justify-between border-b border-border bg-surface px-5 py-3.5">
           <div>
-            <p className="font-display text-xl font-bold text-ink">
+            <p
+              id="cash-receipt-modal-title"
+              className="font-display text-xl font-bold text-ink"
+            >
               Resumo de Caixa 80mm
             </p>
             <p className="font-mono text-xs text-muted">

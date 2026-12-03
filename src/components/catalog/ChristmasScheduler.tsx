@@ -233,7 +233,7 @@ export function ChristmasScheduler({
               <p className="font-display text-xl font-bold leading-none text-brand-deep sm:text-2xl">
                 {campaign.name}
               </p>
-              <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-accent">
+              <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-accent-ink">
                 {store.store_name} · Encomendas 24h com Autorização
               </p>
             </div>

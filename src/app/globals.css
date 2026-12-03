@@ -4,14 +4,17 @@
   --color-brand-deep: #440402;
   --color-primary: #66442a;
   --color-accent: #a07e25;
+  --color-accent-ink: #785b12;
   --color-accent-hover: #86681d;
   --color-bg: #f9f2ea;
   --color-surface: #ffffff;
   --color-border: #e6d9cb;
   --color-ink: #1e1410;
-  --color-muted: #7f7f7f;
+  --color-muted: #5e4e44;
   --color-success: #2e7d32;
+  --color-success-ink: #1b5e20;
   --color-warning: #d97706;
+  --color-warning-ink: #92400e;
   --color-danger: #c62828;
 }
 
@@ -19,6 +22,7 @@
   --color-brand-deep: var(--color-brand-deep);
   --color-primary: var(--color-primary);
   --color-accent: var(--color-accent);
+  --color-accent-ink: var(--color-accent-ink);
   --color-accent-hover: var(--color-accent-hover);
   --color-bg: var(--color-bg);
   --color-surface: var(--color-surface);
@@ -26,7 +30,9 @@
   --color-ink: var(--color-ink);
   --color-muted: var(--color-muted);
   --color-success: var(--color-success);
+  --color-success-ink: var(--color-success-ink);
   --color-warning: var(--color-warning);
+  --color-warning-ink: var(--color-warning-ink);
   --color-danger: var(--color-danger);
 
   --font-display: var(--font-cormorant), Georgia, serif;
@@ -43,6 +49,11 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 /* Custom subtle scrollbars for horizontal category rails */

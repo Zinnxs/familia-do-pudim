@@ -14,7 +14,6 @@ import {
   Search,
   ShoppingBag,
   Sparkles,
-  Store,
   X,
 } from "lucide-react";
 import { CheckoutDrawer } from "./CheckoutDrawer";
@@ -154,7 +153,7 @@ export function PublicCatalog({
               <p className="font-display text-xl font-bold leading-none text-ink sm:text-2xl">
                 {store.store_name}
               </p>
-              <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-accent">
+              <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-accent-ink">
                 Confeitaria Artesanal · Monte Castelo, VR
               </p>
             </div>
@@ -188,13 +187,6 @@ export function PublicCatalog({
               <ShoppingBag className="h-3.5 w-3.5" />
               <span>Sacola ({cart.totalCount})</span>
             </button>
-            <Link
-              href="/admin/login"
-              className="hidden items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-primary md:inline-flex"
-            >
-              <Store className="h-3.5 w-3.5 text-primary" />
-              <span>Painel</span>
-            </Link>
           </div>
         </div>
       </header>

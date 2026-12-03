@@ -13,6 +13,8 @@ import {
   ExternalLink,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   ShoppingBag,
   Vault,
@@ -31,17 +33,13 @@ interface AdminShellProps {
   children: React.ReactNode;
 }
 
+const SIDEBAR_STORAGE_KEY = "fdp_sidebar_collapsed";
+
 const NAV_ITEMS = [
-  {
-    href: "/admin/cardapio",
-    label: "Cardápio",
-    icon: BookOpenCheck,
-    adminOnly: false,
-    ready: true,
-  },
   {
     href: "/admin/pdv",
     label: "PDV / Caixa Rápido",
+    shortLabel: "PDV",
     icon: ShoppingBag,
     adminOnly: false,
     ready: true,
@@ -49,6 +47,7 @@ const NAV_ITEMS = [
   {
     href: "/admin/pedidos",
     label: "Pedidos & Natal",
+    shortLabel: "Pedidos",
     icon: ClipboardList,
     adminOnly: false,
     ready: true,
@@ -56,13 +55,23 @@ const NAV_ITEMS = [
   {
     href: "/admin/caixa",
     label: "Caixa",
+    shortLabel: "Caixa",
     icon: Vault,
+    adminOnly: false,
+    ready: true,
+  },
+  {
+    href: "/admin/cardapio",
+    label: "Cardápio",
+    shortLabel: "Cardápio",
+    icon: BookOpenCheck,
     adminOnly: false,
     ready: true,
   },
   {
     href: "/admin/campanhas",
     label: "Campanhas Natal",
+    shortLabel: "Natal",
     icon: CalendarHeart,
     adminOnly: true,
     ready: true,
@@ -70,6 +79,7 @@ const NAV_ITEMS = [
   {
     href: "/admin/relatorios",
     label: "Relatórios",
+    shortLabel: "Relat.",
     icon: BarChart3,
     adminOnly: true,
     ready: false,
@@ -77,6 +87,7 @@ const NAV_ITEMS = [
   {
     href: "/admin/configuracoes",
     label: "Configurações",
+    shortLabel: "Config",
     icon: Settings,
     adminOnly: true,
     ready: false,
@@ -91,9 +102,22 @@ export function AdminShell({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [installPrompt, setInstallPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const isPdvViewportRoute =
+    pathname === "/admin/pdv" || pathname.startsWith("/admin/pdv/");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+      if (saved === "1") setCollapsed(true);
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -103,6 +127,18 @@ export function AdminShell({
     window.addEventListener("beforeinstallprompt", handler);
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
+
+  function toggleCollapsed() {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
+  }
 
   async function handleInstallPwa() {
     if (!installPrompt) return;
@@ -126,113 +162,184 @@ export function AdminShell({
     (item) => !item.adminOnly || operator.role === "admin"
   );
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col justify-between bg-ink text-[#F9F2EA]">
-      <div>
-        {/* Brand Header */}
-        <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-bg p-1">
-            <Image
-              src="/brand/logo-selo-circular-transparente.png"
-              alt="Família do Pudim"
-              width={36}
-              height={36}
-              className="h-full w-full object-contain"
-            />
-          </div>
-          <div className="min-w-0">
-            <p className="truncate font-display text-lg font-bold leading-tight text-white">
-              Família do Pudim
-            </p>
-            <p className="text-[11px] text-[#C9B7A6]">
-              Painel PWA · Monte Castelo
-            </p>
-          </div>
-        </div>
+  function renderSidebar(isCompact: boolean) {
+    return (
+      <div className="flex h-full flex-col justify-between bg-ink text-[#F9F2EA]">
+        <div>
+          {/* Brand Header + Collapse Toggle */}
+          <div
+            className={`flex items-center border-b border-white/10 py-3.5 ${
+              isCompact ? "justify-center px-2" : "justify-between gap-2 px-4"
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-bg p-0.5">
+                <Image
+                  src="/brand/logo-selo-circular-transparente.png"
+                  alt="Família do Pudim"
+                  width={34}
+                  height={34}
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              {!isCompact && (
+                <div className="min-w-0">
+                  <p className="truncate font-display text-base font-bold leading-tight text-white">
+                    Família do Pudim
+                  </p>
+                  <p className="text-[11px] text-[#E6D9CB]">
+                    Painel PWA · VR
+                  </p>
+                </div>
+              )}
+            </div>
 
-        {/* Navigation */}
-        <nav className="space-y-1 px-3 py-4">
-          {visibleNav.map((item) => {
-            const Icon = item.icon;
-            const active =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                  active
-                    ? "bg-accent text-white shadow-sm"
-                    : "text-[#E6D9CB] hover:bg-white/10 hover:text-white"
-                }`}
+            {!isCompact && (
+              <button
+                type="button"
+                onClick={toggleCollapsed}
+                aria-label="Recolher menu lateral"
+                aria-expanded={!collapsed}
+                title="Recolher menu lateral"
+                className="hidden cursor-pointer rounded-lg p-1.5 text-[#E6D9CB] transition-colors hover:bg-white/10 hover:text-white lg:inline-flex"
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4 shrink-0" />
-                  {item.label}
-                </span>
-                {!item.ready && (
-                  <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] text-[#C9B7A6]">
-                    Em breve
-                  </span>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
-
-      {/* Bottom Operator + PWA Install */}
-      <div className="space-y-3 border-t border-white/10 p-4">
-        {installPrompt && (
-          <button
-            type="button"
-            onClick={handleInstallPwa}
-            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
-          >
-            <Download className="h-4 w-4" />
-            Instalar no Notebook (PWA)
-          </button>
-        )}
-
-        <Link
-          href="/cardapio"
-          target="_blank"
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-xs font-medium text-[#E6D9CB] transition-colors hover:bg-white/10 hover:text-white"
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-          Abrir Catálogo Público
-        </Link>
-
-        <div className="flex items-center justify-between gap-2 rounded-xl bg-white/5 px-3 py-2.5">
-          <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-white">
-              {operator.full_name}
-            </p>
-            <p className="text-[11px] text-[#C9B7A6]">
-              {operator.role === "admin" ? "Administrador" : "Operador"}
-              {localDevMode ? " · Local" : ""}
-            </p>
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            title="Sair"
-            className="cursor-pointer rounded-lg p-1.5 text-[#E6D9CB] transition-colors hover:bg-white/10 hover:text-white"
+
+          {isCompact && (
+            <div className="hidden justify-center border-b border-white/10 py-2 lg:flex">
+              <button
+                type="button"
+                onClick={toggleCollapsed}
+                aria-label="Expandir menu lateral"
+                aria-expanded={!collapsed}
+                title="Expandir menu lateral"
+                className="cursor-pointer rounded-lg p-1.5 text-[#E6D9CB] transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <PanelLeftOpen className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {/* Navigation */}
+          <nav
+            aria-label="Navegação principal do painel"
+            className={`space-y-1 py-3 ${isCompact ? "px-2" : "px-2.5"}`}
           >
-            <LogOut className="h-4 w-4" />
-          </button>
+            {visibleNav.map((item) => {
+              const Icon = item.icon;
+              const active =
+                pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  title={item.label}
+                  aria-label={item.label}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center rounded-xl transition-colors ${
+                    isCompact
+                      ? "justify-center px-2 py-2.5"
+                      : "justify-between px-3 py-2 text-[13px]"
+                  } ${
+                    active
+                      ? "bg-[#E8C97A] font-semibold text-[#1E1410] shadow-sm"
+                      : "font-medium text-[#E6D9CB] hover:bg-white/10 hover:text-white"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {!isCompact && <span>{item.label}</span>}
+                  </span>
+                  {!isCompact && !item.ready && (
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-[10px] ${
+                        active
+                          ? "bg-ink/15 text-ink"
+                          : "bg-white/10 text-[#E6D9CB]"
+                      }`}
+                    >
+                      Breve
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Operator + PWA Install */}
+        <div
+          className={`space-y-2 border-t border-white/10 ${
+            isCompact ? "p-2" : "p-3"
+          }`}
+        >
+          {installPrompt && !isCompact && (
+            <button
+              type="button"
+              onClick={handleInstallPwa}
+              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#E8C97A] px-3 py-2 text-xs font-bold text-[#1E1410] transition-colors hover:bg-[#DFBA5C]"
+            >
+              <Download className="h-4 w-4" />
+              Instalar no Notebook
+            </button>
+          )}
+
+          {!isCompact && (
+            <Link
+              href="/cardapio"
+              target="_blank"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 px-3 py-1.5 text-xs font-medium text-[#E6D9CB] transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Catálogo Público
+            </Link>
+          )}
+
+          <div
+            className={`flex items-center rounded-xl bg-white/5 ${
+              isCompact ? "justify-center p-1.5" : "justify-between gap-2 px-3 py-2"
+            }`}
+          >
+            {!isCompact && (
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-white">
+                  {operator.full_name}
+                </p>
+                <p className="text-[11px] text-[#E6D9CB]">
+                  {operator.role === "admin" ? "Admin" : "Operador"}
+                  {localDevMode ? " · Local" : ""}
+                </p>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              title={`Sair (${operator.full_name})`}
+              aria-label={`Sair da conta de ${operator.full_name}`}
+              className="cursor-pointer rounded-lg p-1.5 text-[#E6D9CB] transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-bg text-ink lg:grid lg:grid-cols-[260px_1fr]">
+    <div
+      className={`min-h-screen bg-bg text-ink lg:grid ${
+        collapsed ? "lg:grid-cols-[68px_1fr]" : "lg:grid-cols-[224px_1fr]"
+      }`}
+    >
       {/* Desktop Sidebar */}
       <aside className="no-print hidden lg:sticky lg:top-0 lg:block lg:h-screen">
-        {sidebarContent}
+        {renderSidebar(collapsed)}
       </aside>
 
       {/* Mobile Drawer */}
@@ -245,7 +352,7 @@ export function AdminShell({
             className="h-full w-72 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            {sidebarContent}
+            {renderSidebar(false)}
           </div>
           <div className="flex-1 bg-black/40 p-4">
             <button
@@ -263,7 +370,7 @@ export function AdminShell({
       {/* Main Content */}
       <div className="flex min-w-0 flex-col">
         {/* Mobile Top Bar */}
-        <header className="no-print flex items-center justify-between border-b border-border bg-surface px-4 py-3 lg:hidden">
+        <header className="no-print flex items-center justify-between border-b border-border bg-surface px-4 py-2.5 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
@@ -280,7 +387,15 @@ export function AdminShell({
           </span>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-8">{children}</main>
+        <main
+          className={
+            isPdvViewportRoute
+              ? "flex-1 p-2.5 sm:p-3 lg:h-screen lg:overflow-hidden"
+              : "flex-1 px-4 py-4 sm:px-6"
+          }
+        >
+          {children}
+        </main>
       </div>
     </div>
   );

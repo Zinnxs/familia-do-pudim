@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowDownCircle,
   ArrowUpCircle,
+  History,
   Lock,
   Printer,
   Unlock,
@@ -48,6 +49,7 @@ export function CashRegisterClient({
 }: CashRegisterClientProps) {
   const [openRegister, setOpenRegister] = useState(initialOpenRegister);
   const [recentRegisters, setRecentRegisters] = useState(initialRecentRegisters);
+  const [activeTab, setActiveTab] = useState<"current" | "history">("current");
 
   // Open Register Form
   const [openingBalanceInput, setOpeningBalanceInput] = useState("50,00");
@@ -70,6 +72,17 @@ export function CashRegisterClient({
   // Receipt Modal
   const [printRegister, setPrintRegister] =
     useState<CashRegisterWithDetails | null>(null);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setMovementModalType(null);
+        setCloseModalOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   async function refreshCashState() {
     const res = await fetch("/api/admin/cash-register", { cache: "no-store" });
@@ -181,29 +194,45 @@ export function CashRegisterClient({
 
   return (
     <>
-      <div className="no-print space-y-6">
-        {/* Header */}
+      <div className="no-print space-y-4">
+        {/* Compact Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="font-display text-3xl font-bold text-ink">
-              Controle de Caixa
-            </h1>
-            <p className="text-sm text-[#5C493E]">
-              Abertura, suprimentos, sangrias, despesas rápidas e fechamento conferido.
-            </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <h1 className="font-display text-2xl font-bold leading-tight text-ink sm:text-3xl">
+                Controle de Caixa
+              </h1>
+              <p className="text-xs text-muted">
+                {openRegister
+                  ? `Caixa #${openRegister.code} aberto por ${openRegister.opened_by_name} às ${new Date(
+                      openRegister.opened_at
+                    ).toLocaleTimeString("pt-BR", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      timeZone: "America/Sao_Paulo",
+                    })}`
+                  : "Abertura, suprimentos, sangrias, despesas e fechamento conferido."}
+              </p>
+            </div>
+            {openRegister && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-success/25 bg-[#E8F5E9] px-3 py-1 text-xs font-bold text-success-ink">
+                <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
+                Aberto
+              </span>
+            )}
           </div>
 
           {openRegister && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => {
                   setMovMethod("dinheiro");
                   setMovementModalType("supply");
                 }}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-bold text-success hover:bg-[#E8F5E9]"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-success-ink hover:bg-[#E8F5E9]"
               >
-                <ArrowUpCircle className="h-4 w-4" />+ Suprimento
+                <ArrowUpCircle className="h-3.5 w-3.5" aria-hidden="true" />+ Suprimento
               </button>
               <button
                 type="button"
@@ -211,9 +240,9 @@ export function CashRegisterClient({
                   setMovMethod("dinheiro");
                   setMovementModalType("bleed");
                 }}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-bold text-warning hover:bg-[#FEF3C7]"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-warning-ink hover:bg-[#FEF3C7]"
               >
-                <ArrowDownCircle className="h-4 w-4" />− Sangria
+                <ArrowDownCircle className="h-3.5 w-3.5" aria-hidden="true" />− Sangria
               </button>
               <button
                 type="button"
@@ -221,16 +250,16 @@ export function CashRegisterClient({
                   setMovMethod("dinheiro");
                   setMovementModalType("expense");
                 }}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-bold text-danger hover:bg-[#FEE2E2]"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-danger hover:bg-[#FEE2E2]"
               >
-                <ArrowDownCircle className="h-4 w-4" />− Despesa
+                <ArrowDownCircle className="h-3.5 w-3.5" aria-hidden="true" />− Despesa
               </button>
               <button
                 type="button"
                 onClick={() => setPrintRegister(openRegister)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-white hover:bg-brand-deep"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-deep"
               >
-                <Printer className="h-4 w-4" />
+                <Printer className="h-3.5 w-3.5" aria-hidden="true" />
                 Imprimir 80mm
               </button>
               <button
@@ -241,296 +270,338 @@ export function CashRegisterClient({
                   );
                   setCloseModalOpen(true);
                 }}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-ink px-3.5 py-2 text-xs font-bold text-[#F3E8CE] hover:bg-brand-deep"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-ink px-3 py-1.5 text-xs font-bold text-[#F3E8CE] hover:bg-brand-deep"
               >
-                <Lock className="h-4 w-4" />
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                 Fechar Caixa
               </button>
             </div>
           )}
         </div>
 
+        {/* Accessible Tabs (keeps history out of main PC viewport) */}
+        <div
+          role="tablist"
+          aria-label="Seções do controle de caixa"
+          className="flex items-center gap-2 border-b border-border pb-2"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "current"}
+            onClick={() => setActiveTab("current")}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+              activeTab === "current"
+                ? "bg-ink text-[#F9F2EA]"
+                : "border border-border bg-surface text-muted hover:text-ink"
+            }`}
+          >
+            <Vault className="h-3.5 w-3.5" aria-hidden="true" />
+            Caixa Atual
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "history"}
+            onClick={() => setActiveTab("history")}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+              activeTab === "history"
+                ? "bg-ink text-[#F9F2EA]"
+                : "border border-border bg-surface text-muted hover:text-ink"
+            }`}
+          >
+            <History className="h-3.5 w-3.5" aria-hidden="true" />
+            Histórico de Caixas ({recentRegisters.length})
+          </button>
+        </div>
+
         {error && (
-          <div className="rounded-xl border border-danger/30 bg-[#FEE2E2] px-4 py-3 text-xs font-semibold text-danger">
+          <div
+            role="alert"
+            className="rounded-xl border border-danger/30 bg-[#FEE2E2] px-4 py-2.5 text-xs font-semibold text-danger"
+          >
             {error}
           </div>
         )}
 
-        {/* Open Register Form OR Active Register Dashboard */}
-        {!openRegister ? (
-          <form
-            onSubmit={handleOpenRegister}
-            className="mx-auto max-w-xl rounded-2xl border border-border bg-surface p-7 shadow-xs"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F3E8CE] text-primary">
-                <Unlock className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="font-display text-2xl font-bold text-ink">
-                  Abrir Novo Caixa
-                </h2>
-                <p className="text-xs text-[#5C493E]">
-                  Informe o troco inicial em dinheiro para começar o turno.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-5 space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5C493E]">
-                  Saldo Inicial em Dinheiro (R$)
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={openingBalanceInput}
-                  onChange={(e) => setOpeningBalanceInput(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-bg px-4 py-2.5 font-mono text-base font-bold outline-none focus:border-primary"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5C493E]">
-                  Observação de Abertura (opcional)
-                </label>
-                <input
-                  type="text"
-                  value={openingNote}
-                  onChange={(e) => setOpeningNote(e.target.value)}
-                  placeholder="Ex: Turno manhã · Fundo de troco conferido"
-                  className="w-full rounded-xl border border-border bg-bg px-4 py-2.5 text-sm outline-none focus:border-primary"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-bold text-white hover:bg-brand-deep disabled:opacity-50"
-              >
-                <Vault className="h-4 w-4" />
-                {busy ? "Abrindo..." : "Abrir Caixa Agora"}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <>
-            {/* Status Banner + 4 KPI Cards */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-success/30 bg-[#E8F5E9] px-4 py-3 text-xs text-ink">
-              <span>
-                <strong className="text-success">● Caixa #{openRegister.code} Aberto</strong>{" "}
-                por <strong>{openRegister.opened_by_name}</strong> em{" "}
-                {new Date(openRegister.opened_at).toLocaleString("pt-BR", {
-                  timeZone: "America/Sao_Paulo",
-                })}
-              </span>
-              {openRegister.opening_note && (
-                <span className="italic text-[#5C493E]">
-                  {openRegister.opening_note}
-                </span>
-              )}
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-2xl border border-border bg-surface p-5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                  Saldo Inicial
-                </p>
-                <p className="mt-1 font-mono text-2xl font-bold text-[#5C493E]">
-                  {formatBRL(openRegister.summary.opening_balance)}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-border bg-surface p-5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                  Entradas (Vendas + Supr.)
-                </p>
-                <p className="mt-1 font-mono text-2xl font-bold text-success">
-                  {formatBRL(openRegister.summary.total_inflows)}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-border bg-surface p-5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                  Saídas (Sangrias / Desp.)
-                </p>
-                <p className="mt-1 font-mono text-2xl font-bold text-danger">
-                  {formatBRL(openRegister.summary.total_outflows)}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-accent bg-surface p-5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-accent">
-                  Dinheiro em Gaveta (Esp.)
-                </p>
-                <p className="mt-1 font-mono text-2xl font-bold text-brand-deep">
-                  {formatBRL(openRegister.summary.expected_cash_balance)}
-                </p>
-              </div>
-            </div>
-
-            {/* 2-Column Movements & Breakdown */}
-            <div className="grid gap-5 lg:grid-cols-[1fr_340px]">
-              <div className="rounded-2xl border border-border bg-surface p-5">
-                <h2 className="font-display text-2xl font-bold text-ink">
-                  Movimentações do Turno ({openRegister.movements.length})
-                </h2>
-
-                {openRegister.movements.length === 0 ? (
-                  <p className="py-10 text-center text-sm text-muted">
-                    Nenhuma venda ou lançamento registrado ainda neste caixa.
+        {activeTab === "current" ? (
+          !openRegister ? (
+            <form
+              onSubmit={handleOpenRegister}
+              className="mx-auto max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-xs"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#F3E8CE] text-primary">
+                  <Unlock className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="font-display text-2xl font-bold text-ink">
+                    Abrir Novo Caixa
+                  </h2>
+                  <p className="text-xs text-muted">
+                    Informe o troco inicial em dinheiro para começar o turno.
                   </p>
-                ) : (
-                  <div className="mt-4 space-y-2">
-                    {openRegister.movements.map((mov) => {
-                      const isOut =
-                        mov.type === "bleed" || mov.type === "expense";
-                      return (
-                        <div
-                          key={mov.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-bg px-3.5 py-2.5 text-xs"
-                        >
-                          <div>
-                            <p className="font-semibold text-ink">
-                              <span
-                                className={`mr-2 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                  mov.type === "sale"
-                                    ? "bg-[#E8F5E9] text-success"
-                                    : mov.type === "supply"
-                                    ? "bg-[#F3E8CE] text-accent-hover"
-                                    : "bg-[#FEE2E2] text-danger"
-                                }`}
-                              >
-                                {MOVEMENT_TYPE_LABEL[mov.type]}
-                              </span>
-                              {mov.description}
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-[#5C493E]">
-                              {new Date(mov.created_at).toLocaleTimeString(
-                                "pt-BR",
-                                {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                  timeZone: "America/Sao_Paulo",
-                                }
-                              )}{" "}
-                              · {PAYMENT_LABEL[mov.payment_method]} ·{" "}
-                              {mov.created_by_name}
-                            </p>
-                          </div>
-
-                          <span
-                            className={`font-mono text-sm font-bold ${
-                              isOut ? "text-danger" : "text-success"
-                            }`}
-                          >
-                            {isOut ? "− " : "+ "}
-                            {formatBRL(mov.amount)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                </div>
               </div>
 
-              {/* Breakdown by Payment */}
-              <div className="rounded-2xl border border-border bg-surface p-5 lg:self-start">
-                <h2 className="font-display text-2xl font-bold text-ink">
-                  Resumo por Pagamento
-                </h2>
-                <div className="mt-4 space-y-2 text-xs">
-                  {(
-                    ["dinheiro", "pix", "credito", "debito", "outros"] as const
-                  ).map((method) => (
-                    <div
-                      key={method}
-                      className="flex items-center justify-between rounded-xl bg-bg px-3 py-2.5"
-                    >
-                      <span className="font-medium text-[#5C493E]">
-                        {PAYMENT_LABEL[method]}
+              <div className="mt-4 space-y-3.5">
+                <div>
+                  <label
+                    htmlFor="cash-opening-balance"
+                    className="mb-1 block text-xs font-semibold text-ink"
+                  >
+                    Saldo Inicial em Dinheiro (R$)
+                  </label>
+                  <input
+                    id="cash-opening-balance"
+                    type="text"
+                    required
+                    value={openingBalanceInput}
+                    onChange={(e) => setOpeningBalanceInput(e.target.value)}
+                    className="w-full rounded-xl border border-border bg-bg px-3.5 py-2 font-mono text-base font-bold outline-none focus:border-primary"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="cash-opening-note"
+                    className="mb-1 block text-xs font-semibold text-ink"
+                  >
+                    Observação de Abertura (opcional)
+                  </label>
+                  <input
+                    id="cash-opening-note"
+                    type="text"
+                    value={openingNote}
+                    onChange={(e) => setOpeningNote(e.target.value)}
+                    placeholder="Ex: Turno manhã · Fundo de troco conferido"
+                    className="w-full rounded-xl border border-border bg-bg px-3.5 py-2 text-sm outline-none focus:border-primary"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-bold text-white hover:bg-brand-deep disabled:opacity-50"
+                >
+                  <Vault className="h-4 w-4" aria-hidden="true" />
+                  {busy ? "Abrindo..." : "Abrir Caixa Agora"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              {/* Compact 4-KPI Grid (fits 1280px+ cleanly) */}
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                <div className="rounded-xl border border-border bg-surface px-4 py-3">
+                  <p className="text-[11px] font-semibold text-muted">
+                    Saldo Inicial
+                  </p>
+                  <p className="mt-0.5 whitespace-nowrap font-mono text-lg font-bold text-ink xl:text-xl">
+                    {formatBRL(openRegister.summary.opening_balance)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-surface px-4 py-3">
+                  <p className="text-[11px] font-semibold text-muted">
+                    Entradas (Vendas + Supr.)
+                  </p>
+                  <p className="mt-0.5 whitespace-nowrap font-mono text-lg font-bold text-success-ink xl:text-xl">
+                    {formatBRL(openRegister.summary.total_inflows)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-border bg-surface px-4 py-3">
+                  <p className="text-[11px] font-semibold text-muted">
+                    Saídas (Sangrias / Desp.)
+                  </p>
+                  <p className="mt-0.5 whitespace-nowrap font-mono text-lg font-bold text-danger xl:text-xl">
+                    {formatBRL(openRegister.summary.total_outflows)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-accent bg-surface px-4 py-3">
+                  <p className="text-[11px] font-semibold text-accent-ink">
+                    Dinheiro em Gaveta (Esp.)
+                  </p>
+                  <p className="mt-0.5 whitespace-nowrap font-mono text-lg font-bold text-brand-deep xl:text-xl">
+                    {formatBRL(openRegister.summary.expected_cash_balance)}
+                  </p>
+                </div>
+              </div>
+
+              {/* 2-Column Movements & Breakdown (PC-sized scrollable list) */}
+              <div className="grid gap-4 lg:grid-cols-[1fr_300px] xl:grid-cols-[1fr_320px]">
+                <div className="rounded-2xl border border-border bg-surface p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-xl font-bold text-ink">
+                      Movimentações do Turno ({openRegister.movements.length})
+                    </h2>
+                    {openRegister.opening_note && (
+                      <span className="truncate text-xs italic text-muted">
+                        {openRegister.opening_note}
                       </span>
-                      <span className="font-mono font-bold text-ink">
-                        {formatBRL(openRegister.summary.by_payment_method[method])}
+                    )}
+                  </div>
+
+                  {openRegister.movements.length === 0 ? (
+                    <p className="py-8 text-center text-sm text-muted">
+                      Nenhuma venda ou lançamento registrado ainda neste caixa.
+                    </p>
+                  ) : (
+                    <div className="mt-3 max-h-[calc(100vh-19.5rem)] space-y-2 overflow-y-auto pr-1">
+                      {openRegister.movements.map((mov) => {
+                        const isOut =
+                          mov.type === "bleed" || mov.type === "expense";
+                        return (
+                          <div
+                            key={mov.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-bg px-3 py-2 text-xs"
+                          >
+                            <div>
+                              <p className="font-semibold text-ink">
+                                <span
+                                  className={`mr-2 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                    mov.type === "sale"
+                                      ? "bg-[#E8F5E9] text-success-ink"
+                                      : mov.type === "supply"
+                                      ? "bg-[#F3E8CE] text-accent-ink"
+                                      : "bg-[#FEE2E2] text-danger"
+                                  }`}
+                                >
+                                  {MOVEMENT_TYPE_LABEL[mov.type]}
+                                </span>
+                                {mov.description}
+                              </p>
+                              <p className="mt-0.5 text-[11px] text-muted">
+                                {new Date(mov.created_at).toLocaleTimeString(
+                                  "pt-BR",
+                                  {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                    timeZone: "America/Sao_Paulo",
+                                  }
+                                )}{" "}
+                                · {PAYMENT_LABEL[mov.payment_method]} ·{" "}
+                                {mov.created_by_name}
+                              </p>
+                            </div>
+
+                            <span
+                              className={`whitespace-nowrap font-mono text-sm font-bold ${
+                                isOut ? "text-danger" : "text-success-ink"
+                              }`}
+                            >
+                              {isOut ? "− " : "+ "}
+                              {formatBRL(mov.amount)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Breakdown by Payment */}
+                <div className="rounded-2xl border border-border bg-surface p-4 lg:self-start">
+                  <h2 className="font-display text-xl font-bold text-ink">
+                    Resumo por Pagamento
+                  </h2>
+                  <div className="mt-3 space-y-1.5 text-xs">
+                    {(
+                      ["dinheiro", "pix", "credito", "debito", "outros"] as const
+                    ).map((method) => (
+                      <div
+                        key={method}
+                        className="flex items-center justify-between rounded-xl bg-bg px-3 py-2"
+                      >
+                        <span className="font-medium text-muted">
+                          {PAYMENT_LABEL[method]}
+                        </span>
+                        <span className="font-mono font-bold text-ink">
+                          {formatBRL(
+                            openRegister.summary.by_payment_method[method]
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between rounded-xl bg-ink px-3 py-2.5 text-sm font-bold text-[#F3E8CE]">
+                      <span>Total Geral</span>
+                      <span className="font-mono">
+                        {formatBRL(openRegister.summary.expected_total_balance)}
                       </span>
                     </div>
-                  ))}
-                  <div className="flex items-center justify-between rounded-xl bg-ink px-3 py-3 text-sm font-bold text-[#F3E8CE]">
-                    <span>Total Geral Caixa</span>
-                    <span className="font-mono">
-                      {formatBRL(openRegister.summary.expected_total_balance)}
-                    </span>
                   </div>
                 </div>
               </div>
-            </div>
-          </>
-        )}
-
-        {/* Recent Registers History */}
-        <div className="rounded-2xl border border-border bg-surface p-5">
-          <h2 className="font-display text-2xl font-bold text-ink">
-            Histórico Recente de Caixas
-          </h2>
-          {recentRegisters.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted">
-              Nenhum histórico registrado ainda.
-            </p>
-          ) : (
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-border text-[11px] uppercase text-muted">
-                    <th className="py-2 pr-3">Código</th>
-                    <th className="py-2 pr-3">Operador</th>
-                    <th className="py-2 pr-3">Abertura</th>
-                    <th className="py-2 pr-3">Inicial</th>
-                    <th className="py-2 pr-3">Esperado</th>
-                    <th className="py-2 pr-3">Conferido</th>
-                    <th className="py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {recentRegisters.map((r) => (
-                    <tr key={r.id}>
-                      <td className="py-2.5 pr-3 font-mono font-bold text-primary">
-                        #{r.code}
-                      </td>
-                      <td className="py-2.5 pr-3 font-medium text-ink">
-                        {r.opened_by_name}
-                      </td>
-                      <td className="py-2.5 pr-3 text-[#5C493E]">
-                        {new Date(r.opened_at).toLocaleString("pt-BR", {
-                          timeZone: "America/Sao_Paulo",
-                        })}
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono">
-                        {formatBRL(r.opening_balance)}
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono">
-                        {r.expected_balance !== null
-                          ? formatBRL(r.expected_balance)
-                          : "—"}
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono font-bold">
-                        {r.reported_balance !== null
-                          ? formatBRL(r.reported_balance)
-                          : "—"}
-                      </td>
-                      <td className="py-2.5">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                            r.status === "open"
-                              ? "bg-[#E8F5E9] text-success"
-                              : "bg-bg text-[#5C493E]"
-                          }`}
-                        >
-                          {r.status === "open" ? "Aberto" : "Fechado"}
-                        </span>
-                      </td>
+            </>
+          )
+        ) : (
+          /* History Tab */
+          <div className="rounded-2xl border border-border bg-surface p-5">
+            <h2 className="font-display text-2xl font-bold text-ink">
+              Histórico Recente de Caixas
+            </h2>
+            {recentRegisters.length === 0 ? (
+              <p className="py-8 text-center text-xs text-muted">
+                Nenhum histórico registrado ainda.
+              </p>
+            ) : (
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border text-[11px] uppercase text-muted">
+                      <th className="py-2 pr-3">Código</th>
+                      <th className="py-2 pr-3">Operador</th>
+                      <th className="py-2 pr-3">Abertura</th>
+                      <th className="py-2 pr-3">Inicial</th>
+                      <th className="py-2 pr-3">Esperado</th>
+                      <th className="py-2 pr-3">Conferido</th>
+                      <th className="py-2">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {recentRegisters.map((r) => (
+                      <tr key={r.id}>
+                        <td className="py-2.5 pr-3 font-mono font-bold text-primary">
+                          #{r.code}
+                        </td>
+                        <td className="py-2.5 pr-3 font-medium text-ink">
+                          {r.opened_by_name}
+                        </td>
+                        <td className="py-2.5 pr-3 text-muted">
+                          {new Date(r.opened_at).toLocaleString("pt-BR", {
+                            timeZone: "America/Sao_Paulo",
+                          })}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono">
+                          {formatBRL(r.opening_balance)}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono">
+                          {r.expected_balance !== null
+                            ? formatBRL(r.expected_balance)
+                            : "—"}
+                        </td>
+                        <td className="py-2.5 pr-3 font-mono font-bold">
+                          {r.reported_balance !== null
+                            ? formatBRL(r.reported_balance)
+                            : "—"}
+                        </td>
+                        <td className="py-2.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              r.status === "open"
+                                ? "bg-[#E8F5E9] text-success-ink"
+                                : "bg-bg text-muted"
+                            }`}
+                          >
+                            {r.status === "open" ? "Aberto" : "Fechado"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Movement Modal */}
@@ -540,18 +611,25 @@ export function CashRegisterClient({
           onClick={() => setMovementModalType(null)}
         >
           <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cash-mov-modal-title"
             onSubmit={handleCreateMovement}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-2xl font-bold text-ink">
+              <h2
+                id="cash-mov-modal-title"
+                className="font-display text-2xl font-bold text-ink"
+              >
                 Registrar {MOVEMENT_TYPE_LABEL[movementModalType]}
               </h2>
               <button
                 type="button"
                 onClick={() => setMovementModalType(null)}
-                className="cursor-pointer rounded-lg p-1 text-muted hover:text-ink"
+                aria-label="Fechar modal de lançamento"
+                className="cursor-pointer rounded-lg p-1.5 text-muted hover:bg-bg hover:text-ink"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -559,10 +637,14 @@ export function CashRegisterClient({
 
             <div className="mt-4 space-y-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5C493E]">
+                <label
+                  htmlFor="cash-mov-amount"
+                  className="mb-1 block text-xs font-semibold text-ink"
+                >
                   Valor (R$)
                 </label>
                 <input
+                  id="cash-mov-amount"
                   type="text"
                   required
                   value={movAmount}
@@ -572,10 +654,14 @@ export function CashRegisterClient({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5C493E]">
+                <label
+                  htmlFor="cash-mov-method"
+                  className="mb-1 block text-xs font-semibold text-ink"
+                >
                   Forma de Pagamento
                 </label>
                 <select
+                  id="cash-mov-method"
                   value={movMethod}
                   onChange={(e) =>
                     setMovMethod(e.target.value as CashPaymentMethod)
@@ -590,10 +676,14 @@ export function CashRegisterClient({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5C493E]">
+                <label
+                  htmlFor="cash-mov-desc"
+                  className="mb-1 block text-xs font-semibold text-ink"
+                >
                   Descrição
                 </label>
                 <input
+                  id="cash-mov-desc"
                   type="text"
                   required
                   value={movDescription}
@@ -608,7 +698,7 @@ export function CashRegisterClient({
               <button
                 type="button"
                 onClick={() => setMovementModalType(null)}
-                className="cursor-pointer rounded-xl border border-border px-4 py-2 text-xs font-semibold text-[#5C493E]"
+                className="cursor-pointer rounded-xl border border-border px-4 py-2 text-xs font-semibold text-muted hover:text-ink"
               >
                 Cancelar
               </button>
@@ -631,18 +721,34 @@ export function CashRegisterClient({
           onClick={() => setCloseModalOpen(false)}
         >
           <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cash-close-modal-title"
             onSubmit={handleCloseRegister}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl"
           >
-            <h2 className="font-display text-2xl font-bold text-ink">
-              Fechar Caixa #{openRegister.code}
-            </h2>
-            <p className="mt-1 text-xs text-[#5C493E]">
+            <div className="flex items-center justify-between">
+              <h2
+                id="cash-close-modal-title"
+                className="font-display text-2xl font-bold text-ink"
+              >
+                Fechar Caixa #{openRegister.code}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCloseModalOpen(false)}
+                aria-label="Fechar modal de fechamento"
+                className="cursor-pointer rounded-lg p-1.5 text-muted hover:bg-bg hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-muted">
               Confira o valor em dinheiro na gaveta antes de encerrar o turno.
             </p>
 
-            <div className="mt-4 space-y-3 rounded-xl bg-bg p-3.5 text-xs">
+            <div className="mt-4 space-y-2.5 rounded-xl bg-bg p-3.5 text-xs">
               <div className="flex justify-between">
                 <span>Esperado em Dinheiro (Sistema):</span>
                 <span className="font-mono font-bold text-brand-deep">
@@ -658,22 +764,26 @@ export function CashRegisterClient({
             </div>
 
             <div className="mt-4">
-              <label className="mb-1 block text-xs font-semibold text-[#5C493E]">
+              <label
+                htmlFor="cash-reported-balance"
+                className="mb-1 block text-xs font-semibold text-ink"
+              >
                 Valor Conferido em Dinheiro (R$)
               </label>
               <input
+                id="cash-reported-balance"
                 type="text"
                 required
                 value={reportedBalanceInput}
                 onChange={(e) => setReportedBalanceInput(e.target.value)}
-                className="w-full rounded-xl border border-border bg-bg px-3.5 py-2.5 font-mono text-base font-bold outline-none focus:border-primary"
+                className="w-full rounded-xl border border-border bg-bg px-3.5 py-2 font-mono text-base font-bold outline-none focus:border-primary"
               />
               <p
                 className={`mt-1.5 font-mono text-xs font-semibold ${
                   closeDiff === 0
-                    ? "text-success"
+                    ? "text-success-ink"
                     : closeDiff > 0
-                    ? "text-accent-hover"
+                    ? "text-accent-ink"
                     : "text-danger"
                 }`}
               >
@@ -686,7 +796,7 @@ export function CashRegisterClient({
               <button
                 type="button"
                 onClick={() => setCloseModalOpen(false)}
-                className="cursor-pointer rounded-xl border border-border px-4 py-2 text-xs font-semibold text-[#5C493E]"
+                className="cursor-pointer rounded-xl border border-border px-4 py-2 text-xs font-semibold text-muted hover:text-ink"
               >
                 Cancelar
               </button>
@@ -702,7 +812,6 @@ export function CashRegisterClient({
         </div>
       )}
 
-      {/* 80mm Cash Register Receipt Modal */}
       {printRegister && (
         <CashRegisterReceiptModal
           register={printRegister}

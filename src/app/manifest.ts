@@ -2,11 +2,11 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Família do Pudim — Painel & PDV",
-    short_name: "Família do Pudim",
+    name: "Família do Pudim — PDV & Gestão",
+    short_name: "FDP PDV",
     description:
-      "Catálogo Online, Painel Administrativo e PDV da Família do Pudim — Confeitaria Artesanal.",
-    start_url: "/admin/cardapio",
+      "Painel Administrativo, PDV, Controle de Caixa e Encomendas da Família do Pudim — Confeitaria Artesanal.",
+    start_url: "/admin/pdv",
     scope: "/",
     display: "standalone",
     orientation: "any",

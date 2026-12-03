@@ -351,15 +351,25 @@ export function OrdersBoard({
         </div>
 
         {toast && (
-          <div className="rounded-xl border border-accent/40 bg-[#F3E8CE] px-4 py-2.5 text-xs font-semibold text-brand-deep">
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-accent/40 bg-[#F3E8CE] px-4 py-2.5 text-xs font-semibold text-brand-deep"
+          >
             {toast}
           </div>
         )}
 
         {/* Tabs */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="tablist"
+          aria-label="Filtrar pedidos por etapa"
+          className="flex flex-wrap items-center gap-2"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "pending_auth"}
             onClick={() => setTab("pending_auth")}
             className={`cursor-pointer rounded-xl border px-4 py-2 text-xs font-bold transition ${
               tab === "pending_auth"
@@ -371,33 +381,39 @@ export function OrdersBoard({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "active"}
             onClick={() => setTab("active")}
             className={`cursor-pointer rounded-xl border px-4 py-2 text-xs font-semibold transition ${
               tab === "active"
                 ? "border-ink bg-ink text-white"
-                : "border-border bg-surface text-[#5C493E]"
+                : "border-border bg-surface text-muted hover:text-ink"
             }`}
           >
             Em Andamento ({counts.active})
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "finished"}
             onClick={() => setTab("finished")}
             className={`cursor-pointer rounded-xl border px-4 py-2 text-xs font-semibold transition ${
               tab === "finished"
                 ? "border-ink bg-ink text-white"
-                : "border-border bg-surface text-[#5C493E]"
+                : "border-border bg-surface text-muted hover:text-ink"
             }`}
           >
             Finalizados ({counts.finished})
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "all"}
             onClick={() => setTab("all")}
             className={`cursor-pointer rounded-xl border px-4 py-2 text-xs font-semibold transition ${
               tab === "all"
                 ? "border-ink bg-ink text-white"
-                : "border-border bg-surface text-[#5C493E]"
+                : "border-border bg-surface text-muted hover:text-ink"
             }`}
           >
             Todos ({counts.all})
@@ -407,20 +423,32 @@ export function OrdersBoard({
         {/* Search & Origin Filter */}
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface p-3">
           <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
+            <label htmlFor="orders-search" className="sr-only">
+              Buscar pedido por código, nome ou telefone
+            </label>
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+              aria-hidden="true"
+            />
             <input
-              type="text"
+              id="orders-search"
+              type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar por #FDP, número, nome ou telefone..."
               className="w-full rounded-xl border border-border bg-bg py-2 pr-3 pl-9 text-xs outline-none focus:border-primary"
             />
           </div>
-          <select
-            value={originFilter}
-            onChange={(e) => setOriginFilter(e.target.value)}
-            className="rounded-xl border border-border bg-bg px-3 py-2 text-xs font-medium text-ink outline-none focus:border-primary"
-          >
+          <div>
+            <label htmlFor="orders-origin-filter" className="sr-only">
+              Filtrar pedidos por origem
+            </label>
+            <select
+              id="orders-origin-filter"
+              value={originFilter}
+              onChange={(e) => setOriginFilter(e.target.value)}
+              className="rounded-xl border border-border bg-bg px-3 py-2 text-xs font-medium text-ink outline-none focus:border-primary"
+            >
             <option value="all">Todas as origens</option>
             <option value="catalog">Catálogo Online</option>
             <option value="pdv">Balcão PDV</option>
@@ -428,6 +456,7 @@ export function OrdersBoard({
             <option value="ifood">iFood</option>
             <option value="99food">99Food</option>
           </select>
+          </div>
         </div>
 
         {/* 2-Column Queue + Detail */}
@@ -446,7 +475,16 @@ export function OrdersBoard({
                 return (
                   <div
                     key={order.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
                     onClick={() => setSelectedId(order.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedId(order.id);
+                      }
+                    }}
                     className={`cursor-pointer rounded-2xl border bg-surface p-4 transition ${
                       isSelected
                         ? "border-accent ring-2 ring-accent/25"
@@ -460,12 +498,12 @@ export function OrdersBoard({
                         <span className="font-mono text-sm font-bold text-brand-deep">
                           {order.public_code}
                         </span>
-                        <span className="rounded-full bg-bg px-2.5 py-0.5 text-[11px] font-semibold text-[#5C493E]">
+                        <span className="rounded-full bg-bg px-2.5 py-0.5 text-[11px] font-semibold text-muted">
                           {ORIGIN_BADGE[order.origin]}
                         </span>
                         {order.fulfillment_type === "scheduled" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#F3E8CE] px-2.5 py-0.5 text-[11px] font-bold text-accent-hover">
-                            <CalendarHeart className="h-3 w-3" />
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#F3E8CE] px-2.5 py-0.5 text-[11px] font-bold text-accent-ink">
+                            <CalendarHeart className="h-3 w-3" aria-hidden="true" />
                             Encomenda Natal
                           </span>
                         )}
@@ -474,10 +512,10 @@ export function OrdersBoard({
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                           order.status === "aguardando_autorizacao"
-                            ? "bg-[#FEF3C7] text-warning"
+                            ? "bg-[#FEF3C7] text-warning-ink"
                             : order.status === "finalizado" ||
                               order.status === "autorizado"
-                            ? "bg-[#E8F5E9] text-success"
+                            ? "bg-[#E8F5E9] text-success-ink"
                             : order.status === "cancelado" ||
                               order.status === "recusado"
                             ? "bg-[#FEE2E2] text-danger"
@@ -774,13 +812,19 @@ export function OrdersBoard({
           onClick={() => setAuthModal(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="orders-auth-modal-title"
             className="w-full max-w-lg rounded-2xl border border-accent bg-surface p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-6 w-6 text-success" />
-                <h2 className="font-display text-2xl font-bold text-ink">
+                <CheckCircle2 className="h-6 w-6 text-success-ink" aria-hidden="true" />
+                <h2
+                  id="orders-auth-modal-title"
+                  className="font-display text-2xl font-bold text-ink"
+                >
                   {authModal.order.status === "autorizado"
                     ? "Encomenda Autorizada!"
                     : "Encomenda Recusada"}
@@ -789,7 +833,8 @@ export function OrdersBoard({
               <button
                 type="button"
                 onClick={() => setAuthModal(null)}
-                className="cursor-pointer rounded-lg p-1 text-muted hover:text-ink"
+                aria-label="Fechar janela de mensagem"
+                className="cursor-pointer rounded-lg p-1.5 text-muted hover:bg-bg hover:text-ink"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -833,16 +878,26 @@ export function OrdersBoard({
           onClick={() => setRejectTarget(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="orders-reject-modal-title"
             className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 className="font-display text-2xl font-bold text-ink">
+            <h2
+              id="orders-reject-modal-title"
+              className="font-display text-2xl font-bold text-ink"
+            >
               Recusar Encomenda {rejectTarget.public_code}
             </h2>
-            <p className="mt-1 text-xs text-[#5C493E]">
+            <p className="mt-1 text-xs text-muted">
               Informe um motivo opcional para enviarmos na mensagem ao cliente.
             </p>
+            <label htmlFor="orders-reject-reason" className="sr-only">
+              Motivo da recusa
+            </label>
             <textarea
+              id="orders-reject-reason"
               rows={3}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
