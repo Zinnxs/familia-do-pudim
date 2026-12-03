@@ -278,6 +278,7 @@ export function CatalogManager({
             setCategories(next);
             router.refresh();
           }}
+          onRefreshAll={refreshFromServer}
           onNotify={notify}
         />
       )}

@@ -90,7 +90,7 @@ const NAV_ITEMS = [
     shortLabel: "Config",
     icon: Settings,
     adminOnly: true,
-    ready: false,
+    ready: true,
   },
 ] as const;
 
@@ -334,11 +334,13 @@ export function AdminShell({
   return (
     <div
       className={`min-h-screen bg-bg text-ink lg:grid ${
-        collapsed ? "lg:grid-cols-[68px_1fr]" : "lg:grid-cols-[224px_1fr]"
+        isPdvViewportRoute ? "lg:h-dvh lg:overflow-hidden" : ""
+      } ${
+        collapsed ? "lg:grid-cols-[68px_minmax(0,1fr)]" : "lg:grid-cols-[224px_minmax(0,1fr)]"
       }`}
     >
       {/* Desktop Sidebar */}
-      <aside className="no-print hidden lg:sticky lg:top-0 lg:block lg:h-screen">
+      <aside className="no-print hidden lg:sticky lg:top-0 lg:block lg:h-dvh">
         {renderSidebar(collapsed)}
       </aside>
 
@@ -368,9 +370,13 @@ export function AdminShell({
       )}
 
       {/* Main Content */}
-      <div className="flex min-w-0 flex-col">
+      <div
+        className={`flex min-w-0 flex-col ${
+          isPdvViewportRoute ? "lg:h-dvh lg:overflow-hidden" : ""
+        }`}
+      >
         {/* Mobile Top Bar */}
-        <header className="no-print flex items-center justify-between border-b border-border bg-surface px-4 py-2.5 lg:hidden">
+        <header className="no-print flex shrink-0 items-center justify-between border-b border-border bg-surface px-4 py-2.5 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
@@ -390,8 +396,8 @@ export function AdminShell({
         <main
           className={
             isPdvViewportRoute
-              ? "flex-1 p-2.5 sm:p-3 lg:h-screen lg:overflow-hidden"
-              : "flex-1 px-4 py-4 sm:px-6"
+              ? "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-2.5 sm:p-3"
+              : "flex-1 min-w-0 px-4 py-4 sm:px-6"
           }
         >
           {children}

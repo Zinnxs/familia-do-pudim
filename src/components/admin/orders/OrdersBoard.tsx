@@ -460,9 +460,9 @@ export function OrdersBoard({
         </div>
 
         {/* 2-Column Queue + Detail */}
-        <div className="grid gap-5 lg:grid-cols-[1fr_440px]">
+        <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_440px]">
           {/* Queue */}
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             {filteredOrders.length === 0 ? (
               <div className="rounded-2xl border border-border bg-surface p-10 text-center text-sm text-muted">
                 Nenhum pedido encontrado nesta aba.

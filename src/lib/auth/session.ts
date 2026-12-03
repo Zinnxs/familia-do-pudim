@@ -39,6 +39,7 @@ export async function getCurrentOperator(): Promise<OperatorProfile | null> {
       .select("id, full_name, email, role, active")
       .eq("id", user.id)
       .eq("active", true)
+      .eq("archived", false)
       .maybeSingle();
 
     return (profile as OperatorProfile | null) ?? null;
@@ -84,6 +85,7 @@ export async function signInOperator(
       .select("id, full_name, email, role, active")
       .eq("id", data.user.id)
       .eq("active", true)
+      .eq("archived", false)
       .single();
     if (!profile) {
       await supabase.auth.signOut();

@@ -10,6 +10,11 @@ const updateCategorySchema = z.object({
   active: z.boolean().optional(),
 });
 
+const deleteCategorySchema = z.object({
+  mode: z.enum(["block", "move", "cascade"]).optional(),
+  targetCategoryId: z.string().optional(),
+});
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
@@ -27,13 +32,34 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
     await requireAdmin();
     const { id } = await context.params;
-    await deleteCategory(id);
+    const { searchParams } = new URL(request.url);
+    let bodyOptions: z.infer<typeof deleteCategorySchema> = {};
+
+    try {
+      const text = await request.text();
+      if (text.trim()) {
+        bodyOptions = deleteCategorySchema.parse(JSON.parse(text));
+      }
+    } catch {
+      // Optional JSON body
+    }
+
+    const modeParam =
+      (searchParams.get("mode") as "block" | "move" | "cascade" | null) ??
+      bodyOptions.mode;
+    const targetParam =
+      searchParams.get("targetCategoryId") ?? bodyOptions.targetCategoryId;
+
+    await deleteCategory(id, {
+      mode: modeParam,
+      targetCategoryId: targetParam,
+    });
     return NextResponse.json({ ok: true });
   } catch (err) {
     return handleApiError(err);

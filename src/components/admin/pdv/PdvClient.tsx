@@ -359,9 +359,9 @@ export function PdvClient({
 
   return (
     <>
-      <div className="no-print flex flex-col gap-3 lg:h-full lg:min-h-0">
+      <div className="no-print flex min-h-0 min-w-0 flex-1 flex-col gap-2.5 lg:h-full lg:overflow-hidden">
         {/* Compact Top Header */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-3">
             <h1 className="font-display text-2xl font-bold leading-none text-ink">
               PDV Rápido (Balcão)
@@ -447,11 +447,11 @@ export function PdvClient({
         )}
 
         {/* Two Column Desktop App Workspace */}
-        <div className="grid gap-3.5 lg:min-h-0 lg:flex-1 lg:grid-cols-[1fr_360px] xl:grid-cols-[1fr_390px]">
+        <div className="grid min-w-0 gap-3 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_330px] lg:overflow-hidden xl:grid-cols-[minmax(0,1fr)_370px]">
           {/* LEFT: Search, Categories & Scrollable Product Grid */}
           <section
             aria-label="Catálogo rápido do PDV"
-            className="flex flex-col gap-2.5 lg:h-full lg:min-h-0"
+            className="flex min-w-0 flex-col gap-2.5 overflow-hidden lg:h-full lg:min-h-0"
           >
             <div className="relative shrink-0">
               <label htmlFor="pdv-search" className="sr-only">
@@ -469,7 +469,7 @@ export function PdvClient({
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
                 placeholder="Digite o Código PDV (ex: 232, 271) ou nome do produto..."
-                className="w-full rounded-xl border-2 border-accent/60 bg-surface py-2.5 pr-10 pl-10 text-sm font-medium text-ink shadow-xs outline-none transition focus:border-primary"
+                className="w-full rounded-xl border-2 border-accent/60 bg-surface py-2 pr-10 pl-10 text-sm font-medium text-ink shadow-xs outline-none transition focus:border-primary"
               />
               {search && (
                 <button
@@ -487,7 +487,7 @@ export function PdvClient({
             <div
               role="group"
               aria-label="Filtrar por categoria"
-              className="no-scrollbar flex shrink-0 gap-1.5 overflow-x-auto pb-0.5"
+              className="no-scrollbar flex w-full min-w-0 shrink-0 gap-1.5 overflow-x-auto pb-0.5"
             >
               <button
                 type="button"
@@ -521,7 +521,7 @@ export function PdvClient({
             </div>
 
             {/* Scrollable Grid */}
-            <div className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
+            <div className="min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
               {visibleProducts.length === 0 ? (
                 <div className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-muted">
                   Nenhum produto encontrado para &ldquo;{search}&rdquo;.
@@ -563,7 +563,7 @@ export function PdvClient({
           {/* RIGHT: Viewport-Locked Order Slip (Comanda) */}
           <aside
             aria-label="Comanda da venda atual"
-            className="flex flex-col rounded-2xl border border-border bg-surface p-3.5 shadow-sm lg:h-full lg:min-h-0"
+            className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface p-3 shadow-sm lg:h-full lg:min-h-0"
           >
             {/* Top Controls (Compact, fixed) */}
             <div className="shrink-0 space-y-2">

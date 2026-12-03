@@ -427,8 +427,8 @@ export function CashRegisterClient({
               </div>
 
               {/* 2-Column Movements & Breakdown (PC-sized scrollable list) */}
-              <div className="grid gap-4 lg:grid-cols-[1fr_300px] xl:grid-cols-[1fr_320px]">
-                <div className="rounded-2xl border border-border bg-surface p-4">
+              <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_320px]">
+                <div className="min-w-0 rounded-2xl border border-border bg-surface p-4">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-display text-xl font-bold text-ink">
                       Movimentações do Turno ({openRegister.movements.length})

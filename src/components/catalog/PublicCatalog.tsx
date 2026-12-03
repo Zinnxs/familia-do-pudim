@@ -59,6 +59,8 @@ export function PublicCatalog({
     [store.opening_hours_json, store.is_open_override]
   );
 
+  const effectiveOnlyChristmas = Boolean(campaign && onlyChristmas);
+
   const visibleSections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
@@ -67,7 +69,7 @@ export function PublicCatalog({
       .map((category) => {
         const items = products.filter((p) => {
           if (p.category_id !== category.id) return false;
-          if (onlyChristmas && !p.allow_scheduling) return false;
+          if (effectiveOnlyChristmas && !p.allow_scheduling) return false;
           if (q) {
             const matchName = p.name.toLowerCase().includes(q);
             const matchDesc = p.description.toLowerCase().includes(q);
@@ -78,7 +80,7 @@ export function PublicCatalog({
         return { category, items };
       })
       .filter((section) => section.items.length > 0);
-  }, [categories, products, searchQuery, onlyChristmas]);
+  }, [categories, products, searchQuery, effectiveOnlyChristmas]);
 
   const totalItemsShown = useMemo(
     () => visibleSections.reduce((acc, s) => acc + s.items.length, 0),
@@ -315,9 +317,9 @@ export function PublicCatalog({
           <span>
             Exibindo <strong className="text-ink">{totalItemsShown}</strong>{" "}
             {totalItemsShown === 1 ? "item disponível" : "itens disponíveis"}
-            {onlyChristmas ? " para encomenda de Natal" : ""}
+            {effectiveOnlyChristmas ? " para encomenda de Natal" : ""}
           </span>
-          {onlyChristmas && (
+          {effectiveOnlyChristmas && (
             <button
               type="button"
               onClick={() => setOnlyChristmas(false)}
@@ -378,7 +380,7 @@ export function PublicCatalog({
                             <h3 className="text-base font-semibold text-ink group-hover:text-brand-deep">
                               {product.name}
                             </h3>
-                            {product.allow_scheduling && (
+                            {campaign && product.allow_scheduling && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold text-[#7A5D12]">
                                 Encomenda Natal
                               </span>
@@ -461,9 +463,11 @@ export function PublicCatalog({
             >
               {store.phone}
             </a>
-            <Link href="/encomendas" className="font-medium text-accent hover:underline">
-              Encomendas de Natal
-            </Link>
+            {campaign && (
+              <Link href="/encomendas" className="font-medium text-accent-ink hover:underline">
+                Encomendas de Natal
+              </Link>
+            )}
             <Link href="/admin/login" className="font-medium text-ink hover:underline">
               Acesso da Loja
             </Link>
@@ -503,7 +507,7 @@ export function PublicCatalog({
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                {selectedProduct.allow_scheduling && (
+                {campaign && selectedProduct.allow_scheduling && (
                   <span className="mb-2 inline-flex items-center gap-1 rounded-full bg-accent/15 px-2.5 py-0.5 text-xs font-semibold text-[#7A5D12]">
                     Disponível também para Encomenda de Natal
                   </span>

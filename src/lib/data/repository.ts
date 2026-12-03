@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { mutateLocalStore, readLocalStore } from "./local-store";
+import { INITIAL_STORE_SETTINGS } from "./seed-data";
 import { calculateFreightQuote } from "@/lib/delivery/freight";
 import { slugify } from "@/lib/utils";
 import type {
@@ -75,10 +76,9 @@ export async function getStoreSettings(): Promise<StoreSettings> {
       .from("store_settings")
       .select("*")
       .limit(1)
-      .single();
-    if (!error && data) {
-      return data as StoreSettings;
-    }
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return (data as StoreSettings | null) ?? INITIAL_STORE_SETTINGS;
   }
   const state = await readLocalStore();
   return state.storeSettings;
@@ -87,14 +87,15 @@ export async function getStoreSettings(): Promise<StoreSettings> {
 export async function getActiveCampaign(): Promise<SchedulingCampaign | null> {
   if (isSupabaseConfigured()) {
     const supabase = await createServerSupabaseClient();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("scheduling_campaigns")
       .select("*")
       .eq("active", true)
       .order("start_date", { ascending: true })
       .limit(1)
       .maybeSingle();
-    if (data) return data as SchedulingCampaign;
+    if (error) throw new Error(error.message);
+    return (data as SchedulingCampaign | null) ?? null;
   }
   const state = await readLocalStore();
   return state.campaigns.find((c) => c.active) ?? null;
@@ -112,7 +113,8 @@ export async function listCategories(onlyActive = false): Promise<Category[]> {
       query = query.eq("active", true);
     }
     const { data, error } = await query;
-    if (!error && data) return data as Category[];
+    if (error) throw new Error(error.message);
+    return (data ?? []) as Category[];
   }
   const state = await readLocalStore();
   return state.categories
@@ -207,32 +209,87 @@ export async function updateCategory(
   });
 }
 
-export async function deleteCategory(id: string): Promise<void> {
+export interface DeleteCategoryOptions {
+  mode?: "block" | "move" | "cascade";
+  targetCategoryId?: string;
+}
+
+export async function deleteCategory(
+  id: string,
+  options: DeleteCategoryOptions = {}
+): Promise<void> {
+  const mode = options.mode ?? "block";
+
   if (isSupabaseConfigured()) {
     const supabase = await createServerSupabaseClient();
     const { count } = await supabase
       .from("products")
       .select("id", { count: "exact", head: true })
       .eq("category_id", id);
+
     if ((count ?? 0) > 0) {
-      throw new Error(
-        "Não é possível excluir uma categoria que ainda possui produtos vinculados."
-      );
+      if (mode === "move") {
+        const targetId = options.targetCategoryId?.trim();
+        if (!targetId || targetId === id) {
+          throw new Error("Escolha outra categoria de destino para mover os produtos.");
+        }
+        const { data: targetCat } = await supabase
+          .from("categories")
+          .select("id")
+          .eq("id", targetId)
+          .maybeSingle();
+        if (!targetCat) {
+          throw new Error("Categoria de destino não encontrada.");
+        }
+        const { error: moveErr } = await supabase
+          .from("products")
+          .update({ category_id: targetId })
+          .eq("category_id", id);
+        if (moveErr) throw new Error(moveErr.message);
+      } else if (mode === "cascade") {
+        const { error: prodErr } = await supabase
+          .from("products")
+          .delete()
+          .eq("category_id", id);
+        if (prodErr) throw new Error(prodErr.message);
+      } else {
+        throw new Error(
+          "Esta categoria possui produtos vinculados. Escolha mover os produtos ou excluir em cascata."
+        );
+      }
     }
+
     const { error } = await supabase.from("categories").delete().eq("id", id);
     if (error) throw new Error(error.message);
     return;
   }
 
   mutateLocalStore((state) => {
-    const hasProducts = state.products.some((p) => p.category_id === id);
-    if (hasProducts) {
-      throw new Error(
-        "Não é possível excluir uma categoria que ainda possui produtos vinculados."
-      );
-    }
     const idx = state.categories.findIndex((c) => c.id === id);
     if (idx === -1) throw new Error("Categoria não encontrada.");
+
+    const linkedProducts = state.products.filter((p) => p.category_id === id);
+    if (linkedProducts.length > 0) {
+      if (mode === "move") {
+        const targetId = options.targetCategoryId?.trim();
+        if (!targetId || targetId === id) {
+          throw new Error("Escolha outra categoria de destino para mover os produtos.");
+        }
+        if (!state.categories.some((c) => c.id === targetId)) {
+          throw new Error("Categoria de destino não encontrada.");
+        }
+        for (const p of state.products) {
+          if (p.category_id === id) p.category_id = targetId;
+        }
+      } else if (mode === "cascade") {
+        state.products = state.products.filter((p) => p.category_id !== id);
+      } else {
+        throw new Error(
+          "Esta categoria possui produtos vinculados. Escolha mover os produtos ou excluir em cascata."
+        );
+      }
+    }
+
     state.categories.splice(idx, 1);
   });
 }
@@ -774,14 +831,13 @@ export async function listDeliveryTiers(): Promise<DeliveryDistanceTier[]> {
       .from("delivery_distance_tiers")
       .select("*")
       .order("min_km", { ascending: true });
-    if (!error && data) {
-      return (data as DeliveryDistanceTier[]).map((t) => ({
-        ...t,
-        min_km: Number(t.min_km),
-        max_km: Number(t.max_km),
-        fee: Number(t.fee),
-      }));
-    }
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as DeliveryDistanceTier[]).map((t) => ({
+      ...t,
+      min_km: Number(t.min_km),
+      max_km: Number(t.max_km),
+      fee: Number(t.fee),
+    }));
   }
   const state = await readLocalStore();
   return [...state.deliveryDistanceTiers].sort((a, b) => a.min_km - b.min_km);
@@ -794,12 +850,11 @@ export async function listDeliveryNeighborhoods(): Promise<DeliveryNeighborhood[
       .from("delivery_neighborhoods")
       .select("*")
       .order("neighborhood", { ascending: true });
-    if (!error && data) {
-      return (data as DeliveryNeighborhood[]).map((n) => ({
-        ...n,
-        fee: Number(n.fee),
-      }));
-    }
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as DeliveryNeighborhood[]).map((n) => ({
+      ...n,
+      fee: Number(n.fee),
+    }));
   }
   const state = await readLocalStore();
   return [...state.deliveryNeighborhoods].sort((a, b) =>
@@ -818,7 +873,8 @@ export async function listCampaigns(
       .order("start_date", { ascending: true });
     if (onlyActive) query = query.eq("active", true);
     const { data, error } = await query;
-    if (!error && data) return data as SchedulingCampaign[];
+    if (error) throw new Error(error.message);
+    return (data ?? []) as SchedulingCampaign[];
   }
   const state = await readLocalStore();
   return state.campaigns
@@ -2292,5 +2348,192 @@ export async function authorizeScheduledOrder(
     whatsappMessage,
     whatsappUrl,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Store Settings & Admin Operator Management (CRUD)
+// ---------------------------------------------------------------------------
+
+export async function updateStoreSettings(
+  patch: Partial<
+    Pick<
+      StoreSettings,
+      | "store_name"
+      | "phone"
+      | "whatsapp"
+      | "pix_key"
+      | "pix_receiver_name"
+      | "min_order_value"
+      | "is_open_override"
+    >
+  >
+): Promise<StoreSettings> {
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const current = await getStoreSettings();
+    const { data, error } = await supabase
+      .from("store_settings")
+      .update(patch)
+      .eq("id", current.id)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return data as StoreSettings;
+  }
+
+  return mutateLocalStore((state) => {
+    state.storeSettings = {
+      ...state.storeSettings,
+      ...patch,
+    };
+    return state.storeSettings;
+  });
+}
+
+export async function listOperators(): Promise<OperatorProfile[]> {
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id, full_name, email, role, active")
+      .eq("archived", false)
+      .order("role", { ascending: true })
+      .order("full_name", { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data ?? []) as OperatorProfile[];
+  }
+
+  const state = await readLocalStore();
+  return state.operators
+    .map(({ id, full_name, email, role, active }) => ({
+      id,
+      full_name,
+      email,
+      role,
+      active,
+    }))
+    .sort((a, b) => a.full_name.localeCompare(b.full_name, "pt-BR"));
+}
+
+export async function createOperator(input: {
+  full_name: string;
+  email: string;
+  password: string;
+  role: "admin" | "operator";
+}): Promise<OperatorProfile> {
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase.rpc("admin_create_operator", {
+      p_full_name: input.full_name,
+      p_email: input.email,
+      p_password: input.password,
+      p_role: input.role,
+    });
+    if (error) throw new Error(error.message);
+    return data as OperatorProfile;
+  }
+
+  return mutateLocalStore((state) => {
+    const normalizedEmail = input.email.trim().toLowerCase();
+    if (state.operators.some((o) => o.email.toLowerCase() === normalizedEmail)) {
+      throw new Error("Já existe um operador cadastrado com este e-mail.");
+    }
+    const created = {
+      id: `op-${randomUUID().slice(0, 8)}`,
+      full_name: input.full_name.trim(),
+      email: normalizedEmail,
+      role: input.role,
+      active: true,
+      password: input.password,
+    };
+    state.operators.push(created);
+    return {
+      id: created.id,
+      full_name: created.full_name,
+      email: created.email,
+      role: created.role,
+      active: created.active,
+    };
+  });
+}
+
+export async function updateOperator(
+  currentAdminId: string,
+  targetId: string,
+  input: {
+    full_name: string;
+    email: string;
+    role: "admin" | "operator";
+    active: boolean;
+    new_password?: string;
+  }
+): Promise<OperatorProfile> {
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase.rpc("admin_update_operator", {
+      p_target_id: targetId,
+      p_full_name: input.full_name,
+      p_email: input.email,
+      p_role: input.role,
+      p_active: input.active,
+      p_new_password: input.new_password?.trim() || null,
+    });
+    if (error) throw new Error(error.message);
+    return data as OperatorProfile;
+  }
+
+  return mutateLocalStore((state) => {
+    const op = state.operators.find((o) => o.id === targetId);
+    if (!op) throw new Error("Operador não encontrado.");
+    if (targetId === currentAdminId && (input.role !== "admin" || !input.active)) {
+      throw new Error("Você não pode remover seu próprio acesso de administrador.");
+    }
+    const normalizedEmail = input.email.trim().toLowerCase();
+    if (
+      state.operators.some(
+        (o) => o.id !== targetId && o.email.toLowerCase() === normalizedEmail
+      )
+    ) {
+      throw new Error("Já existe outro operador usando este e-mail.");
+    }
+    op.full_name = input.full_name.trim();
+    op.email = normalizedEmail;
+    op.role = input.role;
+    op.active = input.active;
+    if (input.new_password && input.new_password.trim().length >= 6) {
+      op.password = input.new_password.trim();
+    }
+    return {
+      id: op.id,
+      full_name: op.full_name,
+      email: op.email,
+      role: op.role,
+      active: op.active,
+    };
+  });
+}
+
+export async function removeOperator(
+  currentAdminId: string,
+  targetId: string
+): Promise<void> {
+  if (targetId === currentAdminId) {
+    throw new Error("Você não pode excluir o usuário atualmente logado.");
+  }
+
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const { error } = await supabase.rpc("admin_remove_operator", {
+      p_target_id: targetId,
+    });
+    if (error) throw new Error(error.message);
+    return;
+  }
+
+  mutateLocalStore((state) => {
+    const idx = state.operators.findIndex((o) => o.id === targetId);
+    if (idx === -1) throw new Error("Operador não encontrado.");
+    state.operators.splice(idx, 1);
+  });
 }
 

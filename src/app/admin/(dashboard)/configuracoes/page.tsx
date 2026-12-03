@@ -1,16 +1,24 @@
 import { redirect } from "next/navigation";
 import { getCurrentOperator } from "@/lib/auth/session";
-import { SprintPlaceholder } from "@/components/admin/SprintPlaceholder";
+import { getStoreSettings, listOperators } from "@/lib/data/repository";
+import { SettingsManager } from "@/components/admin/settings/SettingsManager";
+
+export const dynamic = "force-dynamic";
 
 export default async function ConfiguracoesPage() {
   const op = await getCurrentOperator();
-  if (op?.role !== "admin") redirect("/admin/cardapio");
+  if (!op || op.role !== "admin") redirect("/admin/cardapio");
+
+  const [operators, store] = await Promise.all([
+    listOperators(),
+    getStoreSettings(),
+  ]);
 
   return (
-    <SprintPlaceholder
-      title="Configurações da Loja, Frete, Pix & NFC-e"
-      sprintLabel="Planejado para Sprint 2 & 4 · Acesso Admin"
-      description="Aqui ficarão os dados fiscais (CNPJ, IE, Certificado A1, CSC SEFAZ-RJ), faixas de frete por km + bairros reserva, chave Pix copia-e-cola, gestão de operadores e teste de impressão térmica 80mm."
+    <SettingsManager
+      initialOperators={operators}
+      initialStore={store}
+      currentAdminId={op.id}
     />
   );
 }
