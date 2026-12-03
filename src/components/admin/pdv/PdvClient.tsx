@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   CreditCard,
   Loader2,
@@ -21,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { OrderReceiptModal } from "@/components/admin/Receipt80mm";
+import { useHorizontalScroll } from "@/lib/use-horizontal-scroll";
 import { formatBRL } from "@/lib/utils";
 import type {
   CashRegisterWithDetails,
@@ -99,6 +102,11 @@ export function PdvClient({
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const pdvCatScroll = useHorizontalScroll<HTMLDivElement>({
+    depsKey: categories.length,
+    stepRatio: 0.72,
+    minStepPx: 180,
+  });
 
   const [lines, setLines] = useState<PdvCartLine[]>([]);
   const [saleIntentKey, setSaleIntentKey] = useState<string>(() => createIntentKey());
@@ -483,41 +491,87 @@ export function PdvClient({
               )}
             </div>
 
-            {/* Category Pills */}
-            <div
-              role="group"
-              aria-label="Filtrar por categoria"
-              className="no-scrollbar flex w-full min-w-0 shrink-0 gap-1.5 overflow-x-auto pb-0.5"
-            >
-              <button
-                type="button"
-                aria-pressed={selectedCategory === "all"}
-                onClick={() => setSelectedCategory("all")}
-                className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
-                  selectedCategory === "all"
-                    ? "bg-primary text-white"
-                    : "border border-border bg-surface text-muted hover:border-primary/40 hover:text-ink"
-                }`}
-              >
-                Todos ({activeProducts.length})
-              </button>
-              {categories
-                .filter((c) => c.active)
-                .map((cat) => (
+            {/* Category Pills with Horizontal Arrows */}
+            <div className="flex w-full min-w-0 shrink-0 items-center gap-1.5">
+              {pdvCatScroll.hasOverflow && (
+                <button
+                  type="button"
+                  onClick={() => pdvCatScroll.scrollByDirection("left")}
+                  disabled={!pdvCatScroll.canScrollLeft}
+                  aria-label="Ver categorias anteriores do PDV"
+                  title="Categorias anteriores"
+                  className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-brand-deep transition hover:border-primary hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-border disabled:hover:bg-surface disabled:hover:text-muted"
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+
+              <div className="relative min-w-0 flex-1">
+                {pdvCatScroll.canScrollLeft && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 z-10 w-5 bg-gradient-to-r from-bg/95 to-transparent"
+                  />
+                )}
+                <div
+                  ref={pdvCatScroll.scrollRef}
+                  role="group"
+                  aria-label="Filtrar por categoria"
+                  {...pdvCatScroll.pointerHandlers}
+                  className={`no-scrollbar flex w-full min-w-0 gap-1.5 overflow-x-auto pb-0.5 select-none ${
+                    pdvCatScroll.isDragging ? "cursor-grabbing" : ""
+                  }`}
+                >
                   <button
-                    key={cat.id}
                     type="button"
-                    aria-pressed={selectedCategory === cat.id}
-                    onClick={() => setSelectedCategory(cat.id)}
+                    aria-pressed={selectedCategory === "all"}
+                    onClick={() => setSelectedCategory("all")}
                     className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
-                      selectedCategory === cat.id
+                      selectedCategory === "all"
                         ? "bg-primary text-white"
                         : "border border-border bg-surface text-muted hover:border-primary/40 hover:text-ink"
                     }`}
                   >
-                    {cat.name}
+                    Todos ({activeProducts.length})
                   </button>
-                ))}
+                  {categories
+                    .filter((c) => c.active)
+                    .map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        aria-pressed={selectedCategory === cat.id}
+                        onClick={() => setSelectedCategory(cat.id)}
+                        className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition ${
+                          selectedCategory === cat.id
+                            ? "bg-primary text-white"
+                            : "border border-border bg-surface text-muted hover:border-primary/40 hover:text-ink"
+                        }`}
+                      >
+                        {cat.name}
+                      </button>
+                    ))}
+                </div>
+                {pdvCatScroll.canScrollRight && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 right-0 z-10 w-5 bg-gradient-to-l from-bg/95 to-transparent"
+                  />
+                )}
+              </div>
+
+              {pdvCatScroll.hasOverflow && (
+                <button
+                  type="button"
+                  onClick={() => pdvCatScroll.scrollByDirection("right")}
+                  disabled={!pdvCatScroll.canScrollRight}
+                  aria-label="Ver próximas categorias do PDV"
+                  title="Próximas categorias"
+                  className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-brand-deep transition hover:border-primary hover:bg-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-border disabled:hover:bg-surface disabled:hover:text-muted"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             {/* Scrollable Grid */}

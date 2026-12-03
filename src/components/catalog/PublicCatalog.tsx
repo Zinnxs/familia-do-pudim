@@ -1,10 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
   CalendarHeart,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Instagram,
   MapPin,
@@ -18,6 +28,7 @@ import {
 } from "lucide-react";
 import { CheckoutDrawer } from "./CheckoutDrawer";
 import { useCart, type CartAddonChoice } from "@/lib/cart/use-cart";
+import { useHorizontalScroll } from "@/lib/use-horizontal-scroll";
 import { formatBRL, getStoreOpenStatus } from "@/lib/utils";
 import type {
   Category,
@@ -85,6 +96,138 @@ export function PublicCatalog({
   const totalItemsShown = useMemo(
     () => visibleSections.reduce((acc, s) => acc + s.items.length, 0),
     [visibleSections]
+  );
+
+  const [activeSlug, setActiveSlug] = useState<string | null>(null);
+  const pillRefs = useRef<Map<string, HTMLAnchorElement>>(new Map());
+  const programmaticScrollUntilRef = useRef<number>(0);
+
+  const depsKey = useMemo(
+    () => visibleSections.map((s) => `${s.category.slug}:${s.items.length}`).join("|"),
+    [visibleSections]
+  );
+
+  const categoryScroll = useHorizontalScroll<HTMLElement>({
+    depsKey,
+    stepRatio: 0.72,
+    minStepPx: 220,
+  });
+
+  const {
+    centerElement: centerCategoryPill,
+    lastManualScrollAtRef: categoryLastManualScrollAtRef,
+  } = categoryScroll;
+
+  const currentActiveSlug = useMemo(() => {
+    if (activeSlug && visibleSections.some((s) => s.category.slug === activeSlug)) {
+      return activeSlug;
+    }
+    return visibleSections[0]?.category.slug ?? null;
+  }, [activeSlug, visibleSections]);
+
+  useEffect(() => {
+    if (visibleSections.length === 0) return;
+
+    let rafId = 0;
+    const syncActiveCategory = () => {
+      if (Date.now() < programmaticScrollUntilRef.current) return;
+
+      if (window.scrollY < 120) {
+        setActiveSlug(visibleSections[0].category.slug);
+        return;
+      }
+
+      if (
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 40
+      ) {
+        setActiveSlug(visibleSections[visibleSections.length - 1].category.slug);
+        return;
+      }
+
+      let foundSlug = visibleSections[0].category.slug;
+      for (const { category } of visibleSections) {
+        const sectionEl = document.getElementById(`cat-${category.slug}`);
+        if (!sectionEl) continue;
+        if (sectionEl.getBoundingClientRect().top <= 170) {
+          foundSlug = category.slug;
+        }
+      }
+      setActiveSlug(foundSlug);
+    };
+
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        syncActiveCategory();
+      });
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [visibleSections]);
+
+  useEffect(() => {
+    if (!currentActiveSlug) return;
+    if (Date.now() - categoryLastManualScrollAtRef.current <= 1800) {
+      return;
+    }
+    const activePill = pillRefs.current.get(currentActiveSlug) ?? null;
+    centerCategoryPill(activePill);
+  }, [currentActiveSlug, centerCategoryPill, categoryLastManualScrollAtRef]);
+
+  const handleCategoryClick = useCallback(
+    (e: ReactMouseEvent<HTMLAnchorElement>, slug: string) => {
+      e.preventDefault();
+      programmaticScrollUntilRef.current = Date.now() + 700;
+      setActiveSlug(slug);
+      centerCategoryPill(pillRefs.current.get(slug) ?? null, true);
+      window.history.replaceState(null, "", `#cat-${slug}`);
+
+      const sectionEl = document.getElementById(`cat-${slug}`);
+      if (!sectionEl) return;
+
+      const prefersReducedMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      sectionEl.scrollIntoView({
+        behavior: prefersReducedMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    },
+    [centerCategoryPill]
+  );
+
+  const handleCategoryKeyDown = useCallback(
+    (e: ReactKeyboardEvent<HTMLAnchorElement>, index: number) => {
+      if (visibleSections.length === 0) return;
+      let nextIndex: number | null = null;
+
+      if (e.key === "ArrowRight") {
+        nextIndex = (index + 1) % visibleSections.length;
+      } else if (e.key === "ArrowLeft") {
+        nextIndex = (index - 1 + visibleSections.length) % visibleSections.length;
+      } else if (e.key === "Home") {
+        nextIndex = 0;
+      } else if (e.key === "End") {
+        nextIndex = visibleSections.length - 1;
+      }
+
+      if (nextIndex === null) return;
+      e.preventDefault();
+      const targetSlug = visibleSections[nextIndex].category.slug;
+      const targetEl = pillRefs.current.get(targetSlug) ?? null;
+      if (targetEl) {
+        targetEl.focus();
+        centerCategoryPill(targetEl);
+      }
+    },
+    [visibleSections, centerCategoryPill]
   );
 
   const whatsappDirectUrl = `https://wa.me/${store.whatsapp}?text=${encodeURIComponent(
@@ -281,32 +424,123 @@ export function PublicCatalog({
       {/* Sticky Category Bar + Search */}
       <div className="sticky top-0 z-20 mt-5 border-y border-border bg-bg/95 backdrop-blur-sm">
         <div className="mx-auto max-w-5xl px-4 py-3 sm:px-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative flex-1 sm:max-w-xs">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted" />
+          <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:gap-4">
+            <div className="relative md:w-64 md:shrink-0 lg:w-72">
+              <label htmlFor="catalog-search" className="sr-only">
+                Buscar doce ou produto no cardápio
+              </label>
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+                aria-hidden="true"
+              />
               <input
+                id="catalog-search"
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar pudim, copo, morango..."
-                className="w-full rounded-xl border border-border bg-surface py-2 pr-3 pl-9 text-sm text-ink placeholder:text-muted focus:border-primary focus:outline-none"
+                className="h-10 w-full rounded-xl border border-border bg-surface py-2 pr-9 pl-9 text-sm text-ink placeholder:text-muted focus:border-primary focus:outline-none"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Limpar busca"
+                  title="Limpar busca"
+                  className="absolute top-1/2 right-2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-muted transition-colors hover:bg-black/5 hover:text-ink"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
-            <nav
-              aria-label="Categorias do cardápio"
-              className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5"
-            >
-              {visibleSections.map(({ category }) => (
-                <a
-                  key={category.id}
-                  href={`#cat-${category.slug}`}
-                  className="shrink-0 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:border-primary hover:text-primary"
-                >
-                  {category.name}
-                </a>
-              ))}
-            </nav>
+            {visibleSections.length > 0 && (
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+                {categoryScroll.hasOverflow && (
+                  <button
+                    type="button"
+                    onClick={() => categoryScroll.scrollByDirection("left")}
+                    disabled={!categoryScroll.canScrollLeft}
+                    aria-label="Ver categorias anteriores"
+                    title="Categorias anteriores"
+                    className="inline-flex h-10 w-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full border border-border bg-surface text-brand-deep shadow-xs transition-all hover:border-primary hover:bg-primary hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none disabled:hover:border-border disabled:hover:bg-surface disabled:hover:text-muted"
+                  >
+                    <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                )}
+
+                <div className="relative min-w-0 flex-1">
+                  {categoryScroll.canScrollLeft && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 z-10 w-6 bg-gradient-to-r from-bg/95 via-bg/60 to-transparent"
+                    />
+                  )}
+                  <nav
+                    ref={categoryScroll.scrollRef}
+                    aria-label="Categorias do cardápio"
+                    {...categoryScroll.pointerHandlers}
+                    className={`no-scrollbar flex items-center gap-2 overflow-x-auto py-0.5 select-none ${
+                      categoryScroll.isDragging ? "cursor-grabbing" : ""
+                    }`}
+                  >
+                    {visibleSections.map(({ category, items }, index) => {
+                      const isActive = currentActiveSlug === category.slug;
+                      return (
+                        <a
+                          key={category.id}
+                          ref={(node) => {
+                            if (node) {
+                              pillRefs.current.set(category.slug, node);
+                            } else {
+                              pillRefs.current.delete(category.slug);
+                            }
+                          }}
+                          href={`#cat-${category.slug}`}
+                          draggable={false}
+                          aria-current={isActive ? "location" : undefined}
+                          onClick={(e) => handleCategoryClick(e, category.slug)}
+                          onKeyDown={(e) => handleCategoryKeyDown(e, index)}
+                          className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                            isActive
+                              ? "border-brand-deep bg-brand-deep text-white shadow-xs"
+                              : "border-border bg-surface text-ink hover:border-primary hover:bg-primary/5 hover:text-brand-deep"
+                          }`}
+                        >
+                          <span>{category.name}</span>
+                          <span
+                            className={`font-mono text-[10px] ${
+                              isActive ? "text-white/80" : "text-muted"
+                            }`}
+                          >
+                            {items.length}
+                          </span>
+                        </a>
+                      );
+                    })}
+                  </nav>
+                  {categoryScroll.canScrollRight && (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 right-0 z-10 w-6 bg-gradient-to-l from-bg/95 via-bg/60 to-transparent"
+                    />
+                  )}
+                </div>
+
+                {categoryScroll.hasOverflow && (
+                  <button
+                    type="button"
+                    onClick={() => categoryScroll.scrollByDirection("right")}
+                    disabled={!categoryScroll.canScrollRight}
+                    aria-label="Ver próximas categorias"
+                    title="Próximas categorias"
+                    className="inline-flex h-10 w-10 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full border border-border bg-surface text-brand-deep shadow-xs transition-all hover:border-primary hover:bg-primary hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none disabled:hover:border-border disabled:hover:bg-surface disabled:hover:text-muted"
+                  >
+                    <ChevronRight className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -355,7 +589,7 @@ export function PublicCatalog({
               <section
                 key={category.id}
                 id={`cat-${category.slug}`}
-                className="scroll-mt-28"
+                className="scroll-mt-36 md:scroll-mt-24"
               >
                 <div className="mb-4 flex items-baseline justify-between border-b border-border pb-2">
                   <h2 className="font-display text-2xl font-bold text-brand-deep">
