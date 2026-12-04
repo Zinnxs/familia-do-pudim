@@ -5,20 +5,34 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { readLocalStore } from "@/lib/data/local-store";
 import type { OperatorProfile } from "@/types/database";
 
-const SESSION_COOKIE = "fdp_operator_session";
-const SECRET =
-  process.env.LOCAL_AUTH_SECRET || "familia-do-pudim-dev-secret-change-in-prod";
+const SESSION_COOKIE = "fam_operator_session";
+const DEV_FALLBACK_SECRET = "familia-do-pudim-dev-secret-change-in-prod";
+
+function getLocalAuthSecret(): string {
+  const configured = process.env.LOCAL_AUTH_SECRET?.trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production" && !isSupabaseConfigured()) {
+    throw new Error(
+      "LOCAL_AUTH_SECRET não configurado para autenticação local em produção."
+    );
+  }
+  return DEV_FALLBACK_SECRET;
+}
 
 function signToken(payload: string): string {
   const encoded = Buffer.from(payload, "utf-8").toString("base64url");
-  const sig = createHmac("sha256", SECRET).update(encoded).digest("base64url");
+  const sig = createHmac("sha256", getLocalAuthSecret())
+    .update(encoded)
+    .digest("base64url");
   return `${encoded}.${sig}`;
 }
 
 function verifyToken(token: string): string | null {
   const [encoded, sig] = token.split(".");
   if (!encoded || !sig) return null;
-  const expected = createHmac("sha256", SECRET).update(encoded).digest("base64url");
+  const expected = createHmac("sha256", getLocalAuthSecret())
+    .update(encoded)
+    .digest("base64url");
   const sigBuf = Buffer.from(sig);
   const expBuf = Buffer.from(expected);
   if (sigBuf.length !== expBuf.length) return null;
@@ -107,6 +121,7 @@ export async function signInOperator(
   cookieStore.set(SESSION_COOKIE, signToken(found.id), {
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: 60 * 60 * 24 * 14,
   });

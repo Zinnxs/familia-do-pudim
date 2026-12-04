@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createCatalogOrder } from "@/lib/data/repository";
 import { handleApiError } from "@/lib/api-helpers";
+import { enforceRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const orderItemSchema = z.object({
   product_id: z.string().min(1),
@@ -42,6 +43,14 @@ const createOrderSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    enforceRateLimit({
+      key: `orders:create:${ip}`,
+      limit: 12,
+      windowMs: 10 * 60 * 1000,
+      message:
+        "Limite de criação de pedidos atingido temporariamente. Aguarde alguns minutos.",
+    });
     const body = await request.json();
     const parsed = createOrderSchema.parse(body);
     const order = await createCatalogOrder(parsed);

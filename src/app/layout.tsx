@@ -29,6 +29,9 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL || "https://familia-do-pudim.vercel.app"
+  ),
   title: "Família do Pudim — Confeitaria Artesanal",
   description:
     "Cardápio online, encomendas sazonais de Natal e painel administrativo da Família do Pudim em Volta Redonda - RJ.",

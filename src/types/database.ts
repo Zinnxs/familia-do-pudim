@@ -313,3 +313,11 @@ export interface AuthorizeOrderResult {
   whatsappMessage: string;
   whatsappUrl: string;
 }
+
+export interface ManagementReportsSnapshot {
+  from: string;
+  to: string;
+  orders: Order[];
+  cashRegisters: CashRegisterWithDetails[];
+  store: StoreSettings;
+}

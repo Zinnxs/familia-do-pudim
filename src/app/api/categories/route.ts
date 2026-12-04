@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createCategory, listCategories } from "@/lib/data/repository";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireAdmin, requireStaff } from "@/lib/auth/session";
 import { handleApiError } from "@/lib/api-helpers";
 
 const createCategorySchema = z.object({
@@ -13,8 +13,13 @@ const createCategorySchema = z.object({
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const onlyActive = searchParams.get("scope") === "public";
-    const categories = await listCategories(onlyActive);
+    const scope = searchParams.get("scope");
+    if (scope === "admin") {
+      await requireStaff();
+      const categories = await listCategories(false);
+      return NextResponse.json({ categories });
+    }
+    const categories = await listCategories(true);
     return NextResponse.json({ categories });
   } catch (err) {
     return handleApiError(err);

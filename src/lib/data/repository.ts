@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { mutateLocalStore, readLocalStore } from "./local-store";
@@ -22,6 +22,7 @@ import type {
   FulfillmentType,
   ImportResult,
   ImportRowInput,
+  ManagementReportsSnapshot,
   OperatorProfile,
   Order,
   OrderItem,
@@ -335,8 +336,13 @@ export async function listProducts(filter: ProductFilter = {}): Promise<Product[
 
   return products
     .filter((p) => {
-      if (filter.scope === "public" && (!p.is_active || !p.show_online)) {
-        return false;
+      if (filter.scope === "public") {
+        if (!p.is_active) return false;
+        if (filter.onlySchedulable) {
+          if (!p.allow_scheduling) return false;
+        } else if (!p.show_online) {
+          return false;
+        }
       }
       if (filter.categoryId && filter.categoryId !== "all" && p.category_id !== filter.categoryId) {
         return false;
@@ -353,7 +359,19 @@ export async function listProducts(filter: ProductFilter = {}): Promise<Product[
       }
       return true;
     })
-    .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, "pt-BR"));
+    .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, "pt-BR"))
+    .map((p) =>
+      filter.scope === "public"
+        ? {
+            ...p,
+            cost_price: 0,
+            ncm: "",
+            cfop: "",
+            csosn: "",
+            cest: "",
+          }
+        : p
+    );
 }
 
 export async function createProduct(input: ProductMutationInput): Promise<Product> {
@@ -1001,17 +1019,14 @@ export async function countScheduledOrdersByDate(
 
   if (isSupabaseConfigured()) {
     const supabase = await createServerSupabaseClient();
-    const { data } = await supabase
-      .from("orders")
-      .select("scheduled_for, status, authorization_status")
-      .eq("campaign_id", campaignId)
-      .neq("status", "cancelado")
-      .neq("status", "recusado");
-    for (const row of data ?? []) {
-      const r = row as { scheduled_for: string | null };
-      if (!r.scheduled_for) continue;
-      const dateKey = r.scheduled_for.slice(0, 10);
-      counts[dateKey] = (counts[dateKey] ?? 0) + 1;
+    const { data, error } = await supabase.rpc("count_campaign_orders_by_date", {
+      p_campaign_id: campaignId,
+    });
+    if (error) throw new Error(error.message);
+    if (data && typeof data === "object") {
+      for (const [key, val] of Object.entries(data as Record<string, unknown>)) {
+        counts[key] = Number(val ?? 0);
+      }
     }
     return counts;
   }
@@ -1060,6 +1075,42 @@ export interface CreateCatalogOrderInput {
     neighborhoodId?: string;
   };
   items: CreateCatalogOrderItemInput[];
+}
+
+function generateLocalOrderSuffix(): string {
+  const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const bytes = randomBytes(4);
+  let suffix = "";
+  for (let i = 0; i < 4; i++) {
+    suffix += alphabet[bytes[i] % alphabet.length];
+  }
+  return suffix;
+}
+
+function normalizePublicOrderResponse(raw: Record<string, unknown>): Order {
+  const ord = raw as Omit<Order, "items"> & { items?: OrderItem[]; order_items?: OrderItem[] };
+  return {
+    ...ord,
+    public_code: String(ord.public_code ?? "").replace(/^FDP-/i, "FAM-"),
+    customer_cpf: "",
+    register_id: null,
+    created_by: null,
+    delivery_fee: Number(ord.delivery_fee ?? 0),
+    subtotal: Number(ord.subtotal ?? 0),
+    discount: Number(ord.discount ?? 0),
+    total: Number(ord.total ?? 0),
+    change_for:
+      ord.change_for !== null && ord.change_for !== undefined
+        ? Number(ord.change_for)
+        : null,
+    items: (ord.items ?? ord.order_items ?? []).map((it) => ({
+      ...it,
+      unit_cost: undefined,
+      unit_price: Number(it.unit_price),
+      quantity: Number(it.quantity),
+      total_price: Number(it.total_price),
+    })),
+  };
 }
 
 export async function createCatalogOrder(
@@ -1242,68 +1293,39 @@ export async function createCatalogOrder(
 
   if (isSupabaseConfigured()) {
     const supabase = await createServerSupabaseClient();
-    const { data: insertedOrder, error: orderErr } = await supabase
-      .from("orders")
-      .insert({
-        public_code: "",
-        origin: "catalog",
+    const { data, error } = await supabase.rpc("create_catalog_order_secure", {
+      p_payload: {
         fulfillment_type: input.fulfillment_type,
         scheduled_delivery_mode: isScheduled
           ? input.scheduled_delivery_mode ?? "pickup"
           : null,
         campaign_id: selectedCampaign?.id ?? null,
-        scheduled_for: isScheduled
-          ? `${input.scheduled_date}T12:00:00-03:00`
-          : null,
-        scheduled_slot: isScheduled ? input.scheduled_slot ?? null : null,
-        status: isScheduled ? "aguardando_autorizacao" : "iniciado",
-        authorization_status: isScheduled ? "pending" : "none",
+        scheduled_date: isScheduled ? input.scheduled_date : null,
+        scheduled_slot: isScheduled ? input.scheduled_slot : null,
         customer_name: input.customer_name.trim(),
         customer_phone: input.customer_phone.trim(),
         customer_cpf: (input.customer_cpf ?? "").trim(),
-        delivery_address_json: deliveryAddress,
-        delivery_fee: deliveryFee,
-        subtotal,
-        discount: 0,
-        total,
         payment_method: input.payment_method,
         change_for:
           input.payment_method === "dinheiro" ? input.change_for ?? null : null,
         notes: (input.notes ?? "").trim(),
-        created_by_name: "Catálogo Online",
-      })
-      .select("*")
-      .single();
+        delivery_address_json: deliveryAddress,
+        delivery_fee: deliveryFee,
+        items: input.items,
+      },
+    });
 
-    if (orderErr || !insertedOrder) {
-      throw new Error(orderErr?.message ?? "Erro ao registrar pedido.");
+    if (error || !data) {
+      throw new Error(error?.message ?? "Erro ao registrar pedido.");
     }
 
-    const { data: insertedItems, error: itemsErr } = await supabase
-      .from("order_items")
-      .insert(
-        resolvedItems.map((it) => ({
-          ...it,
-          order_id: insertedOrder.id,
-        }))
-      )
-      .select("*");
-
-    if (itemsErr) {
-      throw new Error(itemsErr.message);
-    }
-
-    return {
-      ...(insertedOrder as Omit<Order, "items">),
-      scheduled_delivery_mode: input.scheduled_delivery_mode,
-      items: (insertedItems ?? []) as OrderItem[],
-    };
+    return normalizePublicOrderResponse(data as Record<string, unknown>);
   }
 
   return mutateLocalStore((state) => {
     const orderNumber = state.nextOrderNumber++;
     const orderId = `ord-${randomUUID().slice(0, 8)}`;
-    const publicCode = `FDP-${orderNumber}`;
+    const publicCode = `FAM-${orderNumber}-${generateLocalOrderSuffix()}`;
 
     const items: OrderItem[] = resolvedItems.map((it) => ({
       ...it,
@@ -1356,47 +1378,28 @@ export async function createCatalogOrder(
 export async function getOrderByPublicCode(
   code: string
 ): Promise<Order | null> {
-  const cleanCode = code.trim().toUpperCase();
+  const cleanCode = code.trim().toUpperCase().replace(/^FDP-/, "FAM-");
+  if (cleanCode.length < 7) return null;
 
   if (isSupabaseConfigured()) {
     const supabase = await createServerSupabaseClient();
-    const { data: ord } = await supabase
-      .from("orders")
-      .select("*, order_items(*)")
-      .eq("public_code", cleanCode)
-      .maybeSingle();
-    if (!ord) return null;
-    const raw = ord as Omit<Order, "items"> & { order_items?: OrderItem[] };
-    return {
-      ...raw,
-      delivery_fee: Number(raw.delivery_fee ?? 0),
-      subtotal: Number(raw.subtotal ?? 0),
-      discount: Number(raw.discount ?? 0),
-      total: Number(raw.total ?? 0),
-      items: (raw.order_items ?? []).map((it) => ({
-        ...it,
-        unit_cost: undefined,
-        unit_price: Number(it.unit_price),
-        quantity: Number(it.quantity),
-        total_price: Number(it.total_price),
-      })),
-    };
+    const { data, error } = await supabase.rpc("get_public_order_by_code", {
+      p_public_code: cleanCode,
+    });
+    if (error) throw new Error(error.message);
+    if (!data) return null;
+    return normalizePublicOrderResponse(data as Record<string, unknown>);
   }
 
   const state = await readLocalStore();
   const found = state.orders.find(
-    (o) => o.public_code.toUpperCase() === cleanCode
+    (o) =>
+      o.origin === "catalog" &&
+      o.public_code.toUpperCase().replace(/^FDP-/, "FAM-") === cleanCode
   );
   if (!found) return null;
 
-  // Strip internal unit_cost from public tracker
-  return {
-    ...found,
-    items: found.items.map((it) => ({
-      ...it,
-      unit_cost: undefined,
-    })),
-  };
+  return normalizePublicOrderResponse(found as unknown as Record<string, unknown>);
 }
 
 // ---------------------------------------------------------------------------
@@ -1832,6 +1835,7 @@ function normalizeAdminOrder(
   }));
   return {
     ...(raw as Order),
+    public_code: String(raw.public_code ?? "").replace(/^FDP-/i, "FAM-"),
     delivery_fee: Number(raw.delivery_fee ?? 0),
     subtotal: Number(raw.subtotal ?? 0),
     discount: Number(raw.discount ?? 0),
@@ -2108,7 +2112,7 @@ export async function createPdvOrder(
   const created = await mutateLocalStore((state) => {
     const orderNumber = state.nextOrderNumber++;
     const orderId = `ord-${randomUUID().slice(0, 8)}`;
-    const publicCode = `FDP-${orderNumber}`;
+    const publicCode = `FAM-${orderNumber}`;
     const items: OrderItem[] = resolvedItems.map((it) => ({
       ...it,
       id: `oi-${randomUUID().slice(0, 8)}`,
@@ -2535,5 +2539,123 @@ export async function removeOperator(
     if (idx === -1) throw new Error("Operador não encontrado.");
     state.operators.splice(idx, 1);
   });
+}
+
+// ---------------------------------------------------------------------------
+// Management Reports Snapshot (Sprint 4 — Admin Only)
+// ---------------------------------------------------------------------------
+
+export async function getManagementReportsSnapshot(
+  operator: OperatorProfile,
+  input: { from: string; to: string }
+): Promise<ManagementReportsSnapshot> {
+  if (operator.role !== "admin") {
+    throw new Error("Acesso restrito ao perfil Administrador.");
+  }
+
+  const fromDate = input.from.trim();
+  const toDate = input.to.trim();
+  const fromIso = new Date(`${fromDate}T00:00:00-03:00`).toISOString();
+  const toIso = new Date(`${toDate}T23:59:59.999-03:00`).toISOString();
+
+  const store = await getStoreSettings();
+
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+
+    const [ordersRes, registersRes] = await Promise.all([
+      supabase
+        .from("orders")
+        .select("*, order_items(*)")
+        .gte("created_at", fromIso)
+        .lte("created_at", toIso)
+        .order("created_at", { ascending: false })
+        .limit(3000),
+      supabase
+        .from("cash_registers")
+        .select("*")
+        .gte("opened_at", fromIso)
+        .lte("opened_at", toIso)
+        .order("opened_at", { ascending: false })
+        .limit(500),
+    ]);
+
+    if (ordersRes.error) throw new Error(ordersRes.error.message);
+    if (registersRes.error) throw new Error(registersRes.error.message);
+
+    const orders = (ordersRes.data ?? []).map((row) =>
+      normalizeAdminOrder(
+        row as Omit<Order, "items"> & { order_items?: OrderItem[] },
+        operator
+      )
+    );
+
+    const registers = ((registersRes.data ?? []) as CashRegister[]).map(
+      normalizeRegisterRow
+    );
+    const registerIds = registers.map((r) => r.id);
+
+    const movementsByReg = new Map<string, CashMovement[]>();
+    if (registerIds.length > 0) {
+      const { data: movData, error: movErr } = await supabase
+        .from("cash_movements")
+        .select("*")
+        .in("register_id", registerIds)
+        .order("created_at", { ascending: false });
+      if (movErr) throw new Error(movErr.message);
+
+      for (const rawMov of (movData ?? []) as CashMovement[]) {
+        const mov = normalizeMovementRow(rawMov);
+        const list = movementsByReg.get(mov.register_id) ?? [];
+        list.push(mov);
+        movementsByReg.set(mov.register_id, list);
+      }
+    }
+
+    const cashRegisters: CashRegisterWithDetails[] = registers.map((reg) => {
+      const movs = movementsByReg.get(reg.id) ?? [];
+      return {
+        ...reg,
+        movements: movs,
+        summary: computeRegisterSummary(reg, movs),
+      };
+    });
+
+    return {
+      from: fromDate,
+      to: toDate,
+      orders,
+      cashRegisters,
+      store,
+    };
+  }
+
+  const state = await readLocalStore();
+  const orders = state.orders
+    .filter((o) => o.created_at >= fromIso && o.created_at <= toIso)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map((o) => normalizeAdminOrder(o, operator));
+
+  const cashRegisters: CashRegisterWithDetails[] = state.cashRegisters
+    .filter((r) => r.opened_at >= fromIso && r.opened_at <= toIso)
+    .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+    .map((r) => {
+      const movs = state.cashMovements
+        .filter((m) => m.register_id === r.id)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      return {
+        ...r,
+        movements: movs,
+        summary: computeRegisterSummary(r, movs),
+      };
+    });
+
+  return {
+    from: fromDate,
+    to: toDate,
+    orders,
+    cashRegisters,
+    store,
+  };
 }
 

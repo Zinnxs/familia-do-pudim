@@ -435,7 +435,7 @@ export function OrdersBoard({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por #FDP, número, nome ou telefone..."
+              placeholder="Buscar por #FAM, número, nome ou telefone..."
               className="w-full rounded-xl border border-border bg-bg py-2 pr-3 pl-9 text-xs outline-none focus:border-primary"
             />
           </div>

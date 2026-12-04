@@ -6,6 +6,7 @@ import {
 } from "@/lib/data/repository";
 import { calculateFreightQuote, lookupCep } from "@/lib/delivery/freight";
 import { handleApiError } from "@/lib/api-helpers";
+import { enforceRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const quoteSchema = z.object({
   cep: z.string().optional(),
@@ -17,6 +18,12 @@ const quoteSchema = z.object({
 
 export async function GET(request: Request) {
   try {
+    const ip = getClientIp(request);
+    enforceRateLimit({
+      key: `delivery:quote:${ip}`,
+      limit: 30,
+      windowMs: 5 * 60 * 1000,
+    });
     const { searchParams } = new URL(request.url);
     const cep = searchParams.get("cep");
 
@@ -41,6 +48,12 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    enforceRateLimit({
+      key: `delivery:quote:${ip}`,
+      limit: 30,
+      windowMs: 5 * 60 * 1000,
+    });
     const body = await request.json();
     const parsed = quoteSchema.parse(body);
 

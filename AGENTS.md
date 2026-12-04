@@ -16,3 +16,9 @@ Estas regras refletem decisões de arquitetura, UI/UX, acessibilidade e produç�
 
 4. **Produção Serverless (Vercel + Supabase)**:
    - Quando o Supabase estiver configurado, funções de leitura em `src/lib/data/repository.ts` (como `getActiveCampaign()`) retornam `null` ou `[]` quando vazias e **nunca** devem cair em fallback de escrita em disco (`readLocalStore()`), evitando erro `EROFS` em produção na Vercel.
+
+5. **Segurança & Convenção de Pedidos (`FAM-`)**:
+   - Códigos públicos de pedidos utilizam o prefixo `FAM-` (`FAM-<número>-<sufixo>` no catálogo público para impedir enumeração sequencial; `FAM-<número>` no balcão/PDV). Nunca reintroduzir `FDP-`.
+   - As tabelas `public.orders` e `public.order_items` não permitem leitura ou escrita direta para `anon` via RLS (`public.is_staff()`); todo fluxo público passa pelas RPCs `SECURITY DEFINER` (`create_catalog_order_secure`, `get_public_order_by_code`, `count_campaign_orders_by_date`).
+   - Novas rotas públicas/autenticadas em `src/app/api/` devem validar entrada com `zod`, usar `enforceRateLimit`, respeitar o guarda CSRF em `src/middleware.ts` e nunca retornar erros brutos do Postgres ao cliente.
+

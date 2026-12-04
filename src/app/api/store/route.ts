@@ -5,7 +5,7 @@ import {
   getStoreSettings,
   updateStoreSettings,
 } from "@/lib/data/repository";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireAdmin, requireStaff } from "@/lib/auth/session";
 import { handleApiError } from "@/lib/api-helpers";
 
 const updateStoreSchema = z.object({
@@ -18,13 +18,39 @@ const updateStoreSchema = z.object({
   is_open_override: z.boolean().nullable().optional(),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const { searchParams } = new URL(request.url);
+    const scope = searchParams.get("scope");
     const [store, campaign] = await Promise.all([
       getStoreSettings(),
       getActiveCampaign(),
     ]);
-    return NextResponse.json({ store, campaign });
+
+    if (scope === "admin") {
+      await requireStaff();
+      return NextResponse.json({ store, campaign });
+    }
+
+    return NextResponse.json({
+      store: {
+        id: store.id,
+        store_name: store.store_name,
+        legal_name: store.legal_name,
+        cnpj: store.cnpj,
+        address: store.address,
+        phone: store.phone,
+        whatsapp: store.whatsapp,
+        instagram_handle: store.instagram_handle,
+        instagram_url: store.instagram_url,
+        opening_hours_json: store.opening_hours_json,
+        min_order_value: store.min_order_value,
+        pix_key: store.pix_key,
+        pix_receiver_name: store.pix_receiver_name,
+        is_open_override: store.is_open_override,
+      },
+      campaign,
+    });
   } catch (err) {
     return handleApiError(err);
   }

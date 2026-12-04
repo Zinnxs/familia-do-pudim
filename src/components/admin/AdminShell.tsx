@@ -33,7 +33,7 @@ interface AdminShellProps {
   children: React.ReactNode;
 }
 
-const SIDEBAR_STORAGE_KEY = "fdp_sidebar_collapsed";
+const SIDEBAR_STORAGE_KEY = "fam_sidebar_collapsed";
 
 const NAV_ITEMS = [
   {
@@ -82,7 +82,7 @@ const NAV_ITEMS = [
     shortLabel: "Relat.",
     icon: BarChart3,
     adminOnly: true,
-    ready: false,
+    ready: true,
   },
   {
     href: "/admin/configuracoes",

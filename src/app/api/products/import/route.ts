@@ -20,8 +20,14 @@ const importRowSchema = z.object({
   csosn: z.string().optional(),
 });
 
+const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+const MAX_IMPORT_ROWS = 1000;
+
 const importJsonSchema = z.object({
-  rows: z.array(importRowSchema).min(1, "Nenhum produto encontrado para importar."),
+  rows: z
+    .array(importRowSchema)
+    .min(1, "Nenhum produto encontrado para importar.")
+    .max(MAX_IMPORT_ROWS, `Limite máximo de ${MAX_IMPORT_ROWS} linhas por importação.`),
 });
 
 export async function POST(request: Request) {
@@ -38,6 +44,12 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
+      if (file.size > MAX_IMPORT_BYTES) {
+        return NextResponse.json(
+          { error: "Arquivo excede o limite máximo de 5 MB." },
+          { status: 413 }
+        );
+      }
       const buffer = await file.arrayBuffer();
       const rows = parseConsumerSpreadsheetBuffer(buffer);
       if (rows.length === 0) {
@@ -45,6 +57,14 @@ export async function POST(request: Request) {
           {
             error:
               "Nenhuma linha de produto reconhecida na planilha. Verifique as colunas Nome, Categoria e Preço Venda.",
+          },
+          { status: 400 }
+        );
+      }
+      if (rows.length > MAX_IMPORT_ROWS) {
+        return NextResponse.json(
+          {
+            error: `A planilha possui ${rows.length} itens. O limite por importação é de ${MAX_IMPORT_ROWS} linhas.`,
           },
           { status: 400 }
         );

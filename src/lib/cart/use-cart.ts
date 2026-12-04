@@ -33,7 +33,7 @@ function buildItemKey(
 }
 
 export function useCart(bucket: "immediate" | "scheduled") {
-  const storageKey = `fdp_cart_${bucket}_v1`;
+  const storageKey = `fam_cart_${bucket}_v1`;
   const [items, setItems] = useState<CartItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
 

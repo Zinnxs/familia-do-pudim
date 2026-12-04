@@ -1,16 +1,28 @@
 import { redirect } from "next/navigation";
 import { getCurrentOperator } from "@/lib/auth/session";
-import { SprintPlaceholder } from "@/components/admin/SprintPlaceholder";
+import { getManagementReportsSnapshot } from "@/lib/data/repository";
+import { ReportsClient } from "@/components/admin/reports/ReportsClient";
+
+export const dynamic = "force-dynamic";
+
+function currentMonthRangeSp(): { from: string; to: string } {
+  const today = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+  }).format(new Date());
+  return {
+    from: `${today.slice(0, 7)}-01`,
+    to: today,
+  };
+}
 
 export default async function RelatoriosPage() {
   const op = await getCurrentOperator();
-  if (op?.role !== "admin") redirect("/admin/cardapio");
+  if (!op || op.role !== "admin") {
+    redirect("/admin/pdv");
+  }
 
-  return (
-    <SprintPlaceholder
-      title="Relatórios Gerenciais & Exportação Excel"
-      sprintLabel="Planejado para Sprint 4 · Acesso Admin"
-      description="Aqui ficarão os 5 relatórios solicitados (Mais Vendidos sem colunas de estoque, Histórico de Pedidos, Histórico de Itens Vendidos, Histórico de Caixa e Resumo Financeiro por Dia/Mês) com filtros rápidos, Exportar Excel/CSV e Impressão."
-    />
-  );
+  const range = currentMonthRangeSp();
+  const initialData = await getManagementReportsSnapshot(op, range);
+
+  return <ReportsClient initialData={initialData} />;
 }
