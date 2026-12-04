@@ -1068,7 +1068,7 @@ export interface CreateCatalogOrderItemInput {
 export interface CreateCatalogOrderInput {
   fulfillment_type: Extract<
     FulfillmentType,
-    "delivery" | "pickup" | "dine_in" | "scheduled"
+    "delivery" | "pickup" | "scheduled"
   >;
   scheduled_delivery_mode?: "pickup" | "delivery";
   campaign_id?: string;

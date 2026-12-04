@@ -49,9 +49,9 @@ export function CheckoutDrawer({
   onClearCart,
 }: CheckoutDrawerProps) {
   const router = useRouter();
-  const [fulfillment, setFulfillment] = useState<
-    "delivery" | "pickup" | "dine_in"
-  >("delivery");
+  const [fulfillment, setFulfillment] = useState<"delivery" | "pickup">(
+    "delivery"
+  );
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [paymentMethod, setPaymentMethod] =
@@ -275,19 +275,18 @@ export function CheckoutDrawer({
                 <p className="mb-2 text-xs font-semibold text-ink">
                   Como deseja receber?
                 </p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   {(
                     [
-                      { id: "delivery", label: "Delivery" },
+                      { id: "delivery", label: "Entrega" },
                       { id: "pickup", label: "Retirada" },
-                      { id: "dine_in", label: "Na loja" },
                     ] as const
                   ).map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
                       onClick={() => setFulfillment(opt.id)}
-                      className={`cursor-pointer rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                      className={`cursor-pointer rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors ${
                         fulfillment === opt.id
                           ? "border-primary bg-primary text-white"
                           : "border-border bg-bg/50 text-ink hover:border-primary"

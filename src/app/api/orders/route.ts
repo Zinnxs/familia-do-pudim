@@ -12,7 +12,7 @@ const orderItemSchema = z.object({
 });
 
 const createOrderSchema = z.object({
-  fulfillment_type: z.enum(["delivery", "pickup", "dine_in", "scheduled"]),
+  fulfillment_type: z.enum(["delivery", "pickup", "scheduled"]),
   scheduled_delivery_mode: z.enum(["pickup", "delivery"]).optional(),
   campaign_id: z.string().optional(),
   scheduled_date: z
