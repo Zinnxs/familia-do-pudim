@@ -35,7 +35,8 @@ const createOrderSchema = z.object({
       neighborhood: z.string().min(2, "Informe o bairro."),
       city: z.string().optional(),
       reference: z.string().optional(),
-      neighborhoodId: z.string().optional(),
+      lat: z.number().min(-90).max(90).optional(),
+      lon: z.number().min(-180).max(180).optional(),
     })
     .optional(),
   items: z.array(orderItemSchema).min(1, "Sua sacola está vazia."),

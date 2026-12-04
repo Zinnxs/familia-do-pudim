@@ -19,7 +19,6 @@ import {
 import type { CartItem } from "@/lib/cart/use-cart";
 import { formatBRL } from "@/lib/utils";
 import type {
-  DeliveryNeighborhood,
   FreightQuote,
   Order,
   PaymentMethod,
@@ -31,7 +30,6 @@ interface CheckoutDrawerProps {
   onClose: () => void;
   store: StoreSettings;
   isStoreOpen: boolean;
-  neighborhoods: DeliveryNeighborhood[];
   items: CartItem[];
   subtotal: number;
   onUpdateQuantity: (key: string, delta: number) => void;
@@ -44,7 +42,6 @@ export function CheckoutDrawer({
   onClose,
   store,
   isStoreOpen,
-  neighborhoods,
   items,
   subtotal,
   onUpdateQuantity,
@@ -70,7 +67,6 @@ export function CheckoutDrawer({
     neighborhood: "",
     city: "Volta Redonda",
     reference: "",
-    neighborhoodId: "",
   });
   const [quote, setQuote] = useState<FreightQuote | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -98,7 +94,7 @@ export function CheckoutDrawer({
       return;
     }
     if (fulfillment === "delivery" && !quote) {
-      setError("Calcule o frete informando seu CEP ou selecionando o bairro.");
+      setError("Calcule o frete por KM informando seu CEP, endereço ou localização.");
       return;
     }
 
@@ -127,7 +123,8 @@ export function CheckoutDrawer({
                   neighborhood: delivery.neighborhood,
                   city: delivery.city,
                   reference: delivery.reference,
-                  neighborhoodId: delivery.neighborhoodId || undefined,
+                  lat: delivery.lat,
+                  lon: delivery.lon,
                 }
               : undefined,
           items: items.map((it) => ({
@@ -306,7 +303,6 @@ export function CheckoutDrawer({
                 <DeliveryAddressForm
                   value={delivery}
                   onChange={setDelivery}
-                  neighborhoods={neighborhoods}
                   quote={quote}
                   onQuoteChange={setQuote}
                 />

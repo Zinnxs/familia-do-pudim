@@ -48,6 +48,8 @@ export async function GET(request: Request) {
         pix_key: store.pix_key,
         pix_receiver_name: store.pix_receiver_name,
         is_open_override: store.is_open_override,
+        freight_pricing_mode: store.freight_pricing_mode,
+        freight_max_km: store.freight_max_km,
       },
       campaign,
     });

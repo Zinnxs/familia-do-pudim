@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, MapPin, Navigation } from "lucide-react";
+import { Loader2, LocateFixed, MapPin, Navigation } from "lucide-react";
 import { formatBRL } from "@/lib/utils";
-import type { DeliveryNeighborhood, FreightQuote } from "@/types/database";
+import type { FreightQuote } from "@/types/database";
 
 export interface DeliveryFormState {
   cep: string;
@@ -13,13 +13,13 @@ export interface DeliveryFormState {
   neighborhood: string;
   city: string;
   reference: string;
-  neighborhoodId: string;
+  lat?: number;
+  lon?: number;
 }
 
 interface DeliveryAddressFormProps {
   value: DeliveryFormState;
   onChange: (next: DeliveryFormState) => void;
-  neighborhoods: DeliveryNeighborhood[];
   quote: FreightQuote | null;
   onQuoteChange: (quote: FreightQuote | null) => void;
 }
@@ -27,11 +27,11 @@ interface DeliveryAddressFormProps {
 export function DeliveryAddressForm({
   value,
   onChange,
-  neighborhoods,
   quote,
   onQuoteChange,
 }: DeliveryAddressFormProps) {
   const [calculating, setCalculating] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function requestQuote(payload: {
@@ -39,7 +39,8 @@ export function DeliveryAddressForm({
     street?: string;
     neighborhood?: string;
     city?: string;
-    neighborhoodId?: string;
+    lat?: number;
+    lon?: number;
   }) {
     setError(null);
     setCalculating(true);
@@ -57,7 +58,7 @@ export function DeliveryAddressForm({
         onQuoteChange(null);
         setError(
           data.error ??
-            "Não foi possível calcular automaticamente. Selecione seu bairro."
+            "Não foi possível calcular o frete. Confira o CEP/endereço ou use sua localização."
         );
         return;
       }
@@ -68,61 +69,135 @@ export function DeliveryAddressForm({
         street: data.quote.address?.street || value.street,
         neighborhood: data.quote.address?.neighborhood || value.neighborhood,
         city: data.quote.address?.city || value.city || "Volta Redonda",
-        neighborhoodId: payload.neighborhoodId ?? value.neighborhoodId,
+        lat: payload.lat ?? value.lat,
+        lon: payload.lon ?? value.lon,
       });
     } catch {
       onQuoteChange(null);
-      setError("Falha de conexão ao calcular frete.");
+      setError("Falha de conexão ao calcular o frete.");
     } finally {
       setCalculating(false);
     }
   }
 
-  function handleCepBlurOrCalculate() {
+  function handleCalculateFromAddress() {
     const digits = value.cep.replace(/\D/g, "");
-    if (digits.length === 8 || (value.street.trim() && value.neighborhood.trim())) {
+    if (
+      digits.length === 8 ||
+      (value.street.trim() && value.neighborhood.trim()) ||
+      (typeof value.lat === "number" && typeof value.lon === "number")
+    ) {
       void requestQuote({
         cep: value.cep,
         street: value.street,
         neighborhood: value.neighborhood,
         city: value.city || "Volta Redonda",
+        lat: value.lat,
+        lon: value.lon,
+      });
+    } else {
+      setError("Informe o CEP (8 dígitos), Rua + Bairro ou use sua localização.");
+    }
+  }
+
+  function handleCepChange(rawCep: string) {
+    const nextState: DeliveryFormState = {
+      ...value,
+      cep: rawCep,
+      lat: undefined,
+      lon: undefined,
+    };
+    onChange(nextState);
+    const digits = rawCep.replace(/\D/g, "");
+    if (digits.length === 8) {
+      void requestQuote({
+        cep: rawCep,
+        city: value.city || "Volta Redonda",
       });
     }
   }
 
+  function handleUseGpsLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setError("Seu navegador não suporta captura de localização automática.");
+      return;
+    }
+    setError(null);
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lon = Number(pos.coords.longitude.toFixed(6));
+        onChange({ ...value, lat, lon });
+        void requestQuote({
+          cep: value.cep || undefined,
+          street: value.street || undefined,
+          neighborhood: value.neighborhood || undefined,
+          city: value.city || "Volta Redonda",
+          lat,
+          lon,
+        });
+      },
+      () => {
+        setLocating(false);
+        setError(
+          "Permissão de localização negada. Digite seu CEP ou Rua + Bairro e clique em Calcular frete."
+        );
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  }
+
   return (
     <div className="space-y-3 rounded-xl border border-border bg-bg/50 p-3.5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-          <MapPin className="h-3.5 w-3.5 text-primary" />
-          Endereço de Entrega (Volta Redonda)
+          <MapPin className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+          Endereço e Cálculo de Frete (por KM)
         </p>
-        {calculating && (
-          <span className="inline-flex items-center gap-1 text-[11px] text-primary">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            Calculando...
-          </span>
-        )}
+
+        <button
+          type="button"
+          disabled={calculating || locating}
+          onClick={handleUseGpsLocation}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-primary/40 bg-surface px-2.5 py-1 text-[11px] font-semibold text-primary transition hover:border-primary hover:bg-primary/5 disabled:opacity-60"
+        >
+          {locating ? (
+            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+          ) : (
+            <LocateFixed className="h-3 w-3" aria-hidden="true" />
+          )}
+          Usar minha localização
+        </button>
       </div>
 
       <div className="grid grid-cols-[1fr_auto] gap-2">
-        <input
-          type="text"
-          value={value.cep}
-          onChange={(e) =>
-            onChange({ ...value, cep: e.target.value, neighborhoodId: "" })
-          }
-          onBlur={handleCepBlurOrCalculate}
-          placeholder="CEP (ex.: 27253-160)"
-          className="rounded-xl border border-border bg-surface px-3 py-2 font-mono text-xs text-ink focus:border-primary focus:outline-none"
-        />
+        <div>
+          <label htmlFor="delivery-cep" className="sr-only">
+            CEP para entrega
+          </label>
+          <input
+            id="delivery-cep"
+            type="text"
+            inputMode="numeric"
+            value={value.cep}
+            onChange={(e) => handleCepChange(e.target.value)}
+            placeholder="CEP (ex.: 27253-160)"
+            className="w-full rounded-xl border border-border bg-surface px-3 py-2 font-mono text-xs text-ink focus:border-primary focus:outline-none"
+          />
+        </div>
         <button
           type="button"
-          disabled={calculating}
-          onClick={handleCepBlurOrCalculate}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-primary/40 bg-surface px-3 py-2 text-xs font-semibold text-primary hover:border-primary disabled:opacity-60"
+          disabled={calculating || locating}
+          onClick={handleCalculateFromAddress}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-primary bg-primary px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-brand-deep disabled:opacity-60"
         >
-          <Navigation className="h-3.5 w-3.5" />
+          {calculating ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
           Calcular frete
         </button>
       </div>
@@ -132,7 +207,14 @@ export function DeliveryAddressForm({
           type="text"
           required
           value={value.street}
-          onChange={(e) => onChange({ ...value, street: e.target.value })}
+          onChange={(e) =>
+            onChange({
+              ...value,
+              street: e.target.value,
+              lat: undefined,
+              lon: undefined,
+            })
+          }
           placeholder="Rua / Avenida *"
           className="rounded-xl border border-border bg-surface px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none"
         />
@@ -151,7 +233,14 @@ export function DeliveryAddressForm({
           type="text"
           required
           value={value.neighborhood}
-          onChange={(e) => onChange({ ...value, neighborhood: e.target.value })}
+          onChange={(e) =>
+            onChange({
+              ...value,
+              neighborhood: e.target.value,
+              lat: undefined,
+              lon: undefined,
+            })
+          }
           placeholder="Bairro *"
           className="rounded-xl border border-border bg-surface px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none"
         />
@@ -172,44 +261,16 @@ export function DeliveryAddressForm({
         className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none"
       />
 
-      {/* Fallback Neighborhood Selector */}
-      <div>
-        <label className="block text-[11px] font-medium text-muted">
-          Ou selecione seu bairro na tabela fixa (reserva):
-        </label>
-        <select
-          value={value.neighborhoodId}
-          onChange={(e) => {
-            const id = e.target.value;
-            if (!id) {
-              onChange({ ...value, neighborhoodId: "" });
-              return;
-            }
-            onChange({ ...value, neighborhoodId: id });
-            void requestQuote({ neighborhoodId: id });
-          }}
-          className="mt-1 w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-ink focus:border-primary focus:outline-none"
-        >
-          <option value="">Selecionar bairro manualmente...</option>
-          {neighborhoods.map((nb) => (
-            <option key={nb.id} value={nb.id}>
-              {nb.neighborhood} — {formatBRL(nb.fee)} (~{nb.estimated_minutes}{" "}
-              min)
-            </option>
-          ))}
-        </select>
-      </div>
-
       {error && (
-        <p className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-[11px] font-medium text-warning">
+        <p className="rounded-lg border border-warning/40 bg-[#FEF3C7] px-2.5 py-1.5 text-[11px] font-medium text-warning-ink">
           {error}
         </p>
       )}
 
       {quote && (
-        <div className="flex items-center justify-between rounded-xl border border-success/30 bg-success/10 px-3 py-2 text-xs">
+        <div className="flex items-center justify-between rounded-xl border border-success/40 bg-[#E8F5E9] px-3 py-2 text-xs">
           <div>
-            <p className="font-semibold text-success">{quote.label}</p>
+            <p className="font-semibold text-success-ink">{quote.label}</p>
             <p className="text-[11px] text-ink">
               Previsão aproximada: {quote.estimated_minutes} min
             </p>

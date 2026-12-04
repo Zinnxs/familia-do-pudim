@@ -59,6 +59,11 @@ export const INITIAL_STORE_SETTINGS: StoreSettings = {
   fiscal_provider: "nuvemfiscal",
   fiscal_env: "homologacao",
   is_open_override: null,
+  freight_pricing_mode: "tiers",
+  freight_price_per_km: 3.5,
+  freight_min_fee: 5.0,
+  freight_max_km: 10.0,
+  freight_estimated_base_minutes: 25,
 };
 
 export const INITIAL_OPERATORS: LocalOperatorRecord[] = [

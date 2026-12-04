@@ -2,7 +2,6 @@ import {
   getActiveCampaign,
   getStoreSettings,
   listCategories,
-  listDeliveryNeighborhoods,
   listProducts,
 } from "@/lib/data/repository";
 import { PublicCatalog } from "@/components/catalog/PublicCatalog";
@@ -10,14 +9,12 @@ import { PublicCatalog } from "@/components/catalog/PublicCatalog";
 export const dynamic = "force-dynamic";
 
 export default async function CardapioPage() {
-  const [store, categories, products, campaign, neighborhoods] =
-    await Promise.all([
-      getStoreSettings(),
-      listCategories(true),
-      listProducts({ scope: "public" }),
-      getActiveCampaign(),
-      listDeliveryNeighborhoods(),
-    ]);
+  const [store, categories, products, campaign] = await Promise.all([
+    getStoreSettings(),
+    listCategories(true),
+    listProducts({ scope: "public" }),
+    getActiveCampaign(),
+  ]);
 
   return (
     <PublicCatalog
@@ -25,7 +22,6 @@ export default async function CardapioPage() {
       categories={categories}
       products={products}
       campaign={campaign}
-      neighborhoods={neighborhoods.filter((n) => n.active)}
     />
   );
 }

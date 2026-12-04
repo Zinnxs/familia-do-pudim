@@ -36,6 +36,8 @@ export interface OpeningHour {
   close: string;
 }
 
+export type FreightPricingMode = "per_km" | "tiers";
+
 export interface StoreSettings {
   id: string;
   store_name: string;
@@ -54,6 +56,11 @@ export interface StoreSettings {
   fiscal_provider: string;
   fiscal_env: "homologacao" | "producao";
   is_open_override: boolean | null;
+  freight_pricing_mode: FreightPricingMode;
+  freight_price_per_km: number;
+  freight_min_fee: number;
+  freight_max_km: number;
+  freight_estimated_base_minutes: number;
 }
 
 export interface OperatorProfile {
@@ -139,7 +146,7 @@ export interface FreightQuote {
   fee: number;
   estimated_minutes: number;
   label: string;
-  source: "distance" | "neighborhood";
+  source: "distance" | "per_km" | "neighborhood";
   distance_km?: number;
   address?: {
     cep?: string;
@@ -171,7 +178,7 @@ export interface DeliveryAddress {
   city: string;
   reference?: string;
   distance_km?: number;
-  fee_source?: "distance" | "neighborhood";
+  fee_source?: "distance" | "per_km" | "neighborhood";
 }
 
 export interface SelectedAddonSnapshot {

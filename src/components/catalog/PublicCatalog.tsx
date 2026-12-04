@@ -32,7 +32,6 @@ import { useHorizontalScroll } from "@/lib/use-horizontal-scroll";
 import { formatBRL, getStoreOpenStatus } from "@/lib/utils";
 import type {
   Category,
-  DeliveryNeighborhood,
   Product,
   SchedulingCampaign,
   StoreSettings,
@@ -43,7 +42,6 @@ interface PublicCatalogProps {
   categories: Category[];
   products: Product[];
   campaign: SchedulingCampaign | null;
-  neighborhoods: DeliveryNeighborhood[];
 }
 
 export function PublicCatalog({
@@ -51,7 +49,6 @@ export function PublicCatalog({
   categories,
   products,
   campaign,
-  neighborhoods,
 }: PublicCatalogProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyChristmas, setOnlyChristmas] = useState(false);
@@ -860,7 +857,6 @@ export function PublicCatalog({
         onClose={() => setDrawerOpen(false)}
         store={store}
         isStoreOpen={openStatus.isOpen}
-        neighborhoods={neighborhoods}
         items={cart.items}
         subtotal={cart.subtotal}
         onUpdateQuantity={cart.updateQuantity}

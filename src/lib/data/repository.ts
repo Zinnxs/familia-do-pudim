@@ -70,6 +70,22 @@ export interface ProductMutationInput {
   addon_groups?: Omit<AddonGroup, "product_id">[];
 }
 
+function normalizeStoreSettings(row: StoreSettings | null): StoreSettings {
+  if (!row) return INITIAL_STORE_SETTINGS;
+  return {
+    ...row,
+    min_order_value: Number(row.min_order_value ?? 20),
+    freight_pricing_mode:
+      row.freight_pricing_mode === "per_km" ? "per_km" : "tiers",
+    freight_price_per_km: Number(row.freight_price_per_km ?? 3.5),
+    freight_min_fee: Number(row.freight_min_fee ?? 5),
+    freight_max_km: Number(row.freight_max_km ?? 10),
+    freight_estimated_base_minutes: Number(
+      row.freight_estimated_base_minutes ?? 25
+    ),
+  };
+}
+
 export async function getStoreSettings(): Promise<StoreSettings> {
   if (isSupabaseConfigured()) {
     const supabase = await createServerSupabaseClient();
@@ -79,10 +95,10 @@ export async function getStoreSettings(): Promise<StoreSettings> {
       .limit(1)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    return (data as StoreSettings | null) ?? INITIAL_STORE_SETTINGS;
+    return normalizeStoreSettings((data as StoreSettings | null) ?? null);
   }
   const state = await readLocalStore();
-  return state.storeSettings;
+  return normalizeStoreSettings(state.storeSettings);
 }
 
 export async function getActiveCampaign(): Promise<SchedulingCampaign | null> {
@@ -1072,7 +1088,8 @@ export interface CreateCatalogOrderInput {
     neighborhood: string;
     city?: string;
     reference?: string;
-    neighborhoodId?: string;
+    lat?: number;
+    lon?: number;
   };
   items: CreateCatalogOrderItemInput[];
 }
@@ -1120,13 +1137,12 @@ export async function createCatalogOrder(
     throw new Error("Adicione pelo menos um item antes de finalizar.");
   }
 
-  const [store, categories, allProducts, tiers, neighborhoods, campaigns] =
+  const [store, categories, allProducts, tiers, campaigns] =
     await Promise.all([
       getStoreSettings(),
       listCategories(false),
       listProducts({ scope: "admin" }),
       listDeliveryTiers(),
-      listDeliveryNeighborhoods(),
       listCampaigns(false),
     ]);
 
@@ -1268,10 +1284,11 @@ export async function createCatalogOrder(
         street: input.delivery.street,
         neighborhood: input.delivery.neighborhood,
         city: input.delivery.city ?? "Volta Redonda",
-        neighborhoodId: input.delivery.neighborhoodId,
+        lat: input.delivery.lat,
+        lon: input.delivery.lon,
       },
       tiers,
-      neighborhoods
+      store
     );
     deliveryFee = quote.fee;
     deliveryAddress = {
@@ -2382,15 +2399,129 @@ export async function updateStoreSettings(
       .select("*")
       .single();
     if (error) throw new Error(error.message);
-    return data as StoreSettings;
+    return normalizeStoreSettings(data as StoreSettings);
   }
 
   return mutateLocalStore((state) => {
-    state.storeSettings = {
+    state.storeSettings = normalizeStoreSettings({
       ...state.storeSettings,
       ...patch,
-    };
+    });
     return state.storeSettings;
+  });
+}
+
+export interface SaveDeliverySettingsInput {
+  freight_pricing_mode: "per_km" | "tiers";
+  freight_price_per_km: number;
+  freight_min_fee: number;
+  freight_max_km: number;
+  freight_estimated_base_minutes: number;
+  tiers: {
+    id?: string;
+    label: string;
+    min_km: number;
+    max_km: number;
+    fee: number;
+    estimated_minutes: number;
+    active: boolean;
+  }[];
+}
+
+export async function saveDeliverySettings(
+  input: SaveDeliverySettingsInput
+): Promise<{ store: StoreSettings; tiers: DeliveryDistanceTier[] }> {
+  const sortedTiers = [...input.tiers]
+    .map((t) => ({
+      id: t.id,
+      label: t.label.trim(),
+      min_km: Number(Number(t.min_km).toFixed(2)),
+      max_km: Number(Number(t.max_km).toFixed(2)),
+      fee: Number(Number(t.fee).toFixed(2)),
+      estimated_minutes: Math.max(5, Math.round(t.estimated_minutes)),
+      active: Boolean(t.active),
+    }))
+    .sort((a, b) => a.min_km - b.min_km || a.max_km - b.max_km);
+
+  const settingsPatch = {
+    freight_pricing_mode: input.freight_pricing_mode,
+    freight_price_per_km: Number(Number(input.freight_price_per_km).toFixed(2)),
+    freight_min_fee: Number(Number(input.freight_min_fee).toFixed(2)),
+    freight_max_km: Number(Number(input.freight_max_km).toFixed(2)),
+    freight_estimated_base_minutes: Math.max(
+      5,
+      Math.round(input.freight_estimated_base_minutes)
+    ),
+  };
+
+  if (isSupabaseConfigured()) {
+    const supabase = await createServerSupabaseClient();
+    const current = await getStoreSettings();
+    const { data: updatedStore, error: storeErr } = await supabase
+      .from("store_settings")
+      .update(settingsPatch)
+      .eq("id", current.id)
+      .select("*")
+      .single();
+    if (storeErr || !updatedStore) {
+      throw new Error(storeErr?.message ?? "Erro ao salvar regras de frete.");
+    }
+
+    const { error: delErr } = await supabase
+      .from("delivery_distance_tiers")
+      .delete()
+      .not("id", "is", null);
+    if (delErr) throw new Error(delErr.message);
+
+    let savedTiers: DeliveryDistanceTier[] = [];
+    if (sortedTiers.length > 0) {
+      const { data: insTiers, error: insErr } = await supabase
+        .from("delivery_distance_tiers")
+        .insert(
+          sortedTiers.map((t) => ({
+            label: t.label,
+            min_km: t.min_km,
+            max_km: t.max_km,
+            fee: t.fee,
+            estimated_minutes: t.estimated_minutes,
+            active: t.active,
+          }))
+        )
+        .select("*")
+        .order("min_km", { ascending: true });
+      if (insErr) throw new Error(insErr.message);
+      savedTiers = ((insTiers ?? []) as DeliveryDistanceTier[]).map((t) => ({
+        ...t,
+        min_km: Number(t.min_km),
+        max_km: Number(t.max_km),
+        fee: Number(t.fee),
+      }));
+    }
+
+    return {
+      store: normalizeStoreSettings(updatedStore as StoreSettings),
+      tiers: savedTiers,
+    };
+  }
+
+  return mutateLocalStore((state) => {
+    state.storeSettings = normalizeStoreSettings({
+      ...state.storeSettings,
+      ...settingsPatch,
+    });
+    state.deliveryDistanceTiers = sortedTiers.map((t) => ({
+      id: t.id || `tier-${randomUUID().slice(0, 8)}`,
+      label: t.label,
+      min_km: t.min_km,
+      max_km: t.max_km,
+      fee: t.fee,
+      estimated_minutes: t.estimated_minutes,
+      active: t.active,
+    }));
+    return {
+      store: state.storeSettings,
+      tiers: state.deliveryDistanceTiers,
+    };
   });
 }
 

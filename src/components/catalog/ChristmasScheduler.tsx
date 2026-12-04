@@ -21,7 +21,6 @@ import {
 import { useCart } from "@/lib/cart/use-cart";
 import { formatBRL } from "@/lib/utils";
 import type {
-  DeliveryNeighborhood,
   FreightQuote,
   Order,
   PaymentMethod,
@@ -34,7 +33,6 @@ interface ChristmasSchedulerProps {
   store: StoreSettings;
   campaign: SchedulingCampaign | null;
   products: Product[];
-  neighborhoods: DeliveryNeighborhood[];
   dateUsage: Record<string, number>;
 }
 
@@ -63,7 +61,6 @@ export function ChristmasScheduler({
   store,
   campaign,
   products,
-  neighborhoods,
   dateUsage,
 }: ChristmasSchedulerProps) {
   const router = useRouter();
@@ -97,7 +94,6 @@ export function ChristmasScheduler({
     neighborhood: "",
     city: "Volta Redonda",
     reference: "",
-    neighborhoodId: "",
   });
   const [quote, setQuote] = useState<FreightQuote | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -161,7 +157,7 @@ export function ChristmasScheduler({
       return;
     }
     if (deliveryMode === "delivery" && !quote) {
-      setError("Calcule o frete informando CEP ou selecionando seu bairro.");
+      setError("Calcule o frete por KM informando CEP, endereço ou localização.");
       return;
     }
 
@@ -190,7 +186,8 @@ export function ChristmasScheduler({
                   neighborhood: delivery.neighborhood,
                   city: delivery.city,
                   reference: delivery.reference,
-                  neighborhoodId: delivery.neighborhoodId || undefined,
+                  lat: delivery.lat,
+                  lon: delivery.lon,
                 }
               : undefined,
           items: cart.items.map((it) => ({
@@ -443,7 +440,6 @@ export function ChristmasScheduler({
               <DeliveryAddressForm
                 value={delivery}
                 onChange={setDelivery}
-                neighborhoods={neighborhoods}
                 quote={quote}
                 onQuoteChange={setQuote}
               />

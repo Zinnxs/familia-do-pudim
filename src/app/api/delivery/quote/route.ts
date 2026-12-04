@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
-  listDeliveryNeighborhoods,
+  getStoreSettings,
   listDeliveryTiers,
 } from "@/lib/data/repository";
 import { calculateFreightQuote, lookupCep } from "@/lib/delivery/freight";
@@ -9,11 +9,12 @@ import { handleApiError } from "@/lib/api-helpers";
 import { enforceRateLimit, getClientIp } from "@/lib/security/rate-limit";
 
 const quoteSchema = z.object({
-  cep: z.string().optional(),
-  street: z.string().optional(),
-  neighborhood: z.string().optional(),
-  city: z.string().optional(),
-  neighborhoodId: z.string().optional(),
+  cep: z.string().max(12).optional(),
+  street: z.string().max(160).optional(),
+  neighborhood: z.string().max(120).optional(),
+  city: z.string().max(80).optional(),
+  lat: z.number().min(-90).max(90).optional(),
+  lon: z.number().min(-180).max(180).optional(),
 });
 
 export async function GET(request: Request) {
@@ -32,14 +33,15 @@ export async function GET(request: Request) {
       return NextResponse.json({ address });
     }
 
-    const [tiers, neighborhoods] = await Promise.all([
+    const [store, tiers] = await Promise.all([
+      getStoreSettings(),
       listDeliveryTiers(),
-      listDeliveryNeighborhoods(),
     ]);
 
     return NextResponse.json({
+      mode: store.freight_pricing_mode,
+      max_km: store.freight_max_km,
       tiers: tiers.filter((t) => t.active),
-      neighborhoods: neighborhoods.filter((n) => n.active),
     });
   } catch (err) {
     return handleApiError(err);
@@ -57,12 +59,12 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = quoteSchema.parse(body);
 
-    const [tiers, neighborhoods] = await Promise.all([
+    const [store, tiers] = await Promise.all([
+      getStoreSettings(),
       listDeliveryTiers(),
-      listDeliveryNeighborhoods(),
     ]);
 
-    const quote = await calculateFreightQuote(parsed, tiers, neighborhoods);
+    const quote = await calculateFreightQuote(parsed, tiers, store);
     return NextResponse.json({ quote });
   } catch (err) {
     return handleApiError(err);

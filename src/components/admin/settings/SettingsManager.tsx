@@ -6,29 +6,67 @@ import {
   Edit3,
   KeyRound,
   Loader2,
+  MapPin,
+  Navigation,
   Plus,
   ShieldCheck,
   Store,
   Trash2,
+  Truck,
   UserCog,
   Users,
   X,
   XCircle,
 } from "lucide-react";
-import type { OperatorProfile, StoreSettings, UserRole } from "@/types/database";
+import { formatBRL } from "@/lib/utils";
+import type {
+  DeliveryDistanceTier,
+  FreightPricingMode,
+  OperatorProfile,
+  StoreSettings,
+  UserRole,
+} from "@/types/database";
 
 interface SettingsManagerProps {
   initialOperators: OperatorProfile[];
   initialStore: StoreSettings;
+  initialTiers: DeliveryDistanceTier[];
   currentAdminId: string;
+}
+
+interface EditableTierRow {
+  localKey: string;
+  id?: string;
+  label: string;
+  minKm: string;
+  maxKm: string;
+  fee: string;
+  estimatedMinutes: string;
+  active: boolean;
+}
+
+function toEditableTiers(tiers: DeliveryDistanceTier[]): EditableTierRow[] {
+  return [...tiers]
+    .sort((a, b) => a.min_km - b.min_km || a.max_km - b.max_km)
+    .map((t, idx) => ({
+      localKey: t.id || `tier-${idx}-${Date.now()}`,
+      id: t.id,
+      label: t.label,
+      minKm: String(t.min_km),
+      maxKm: String(t.max_km),
+      fee: String(t.fee),
+      estimatedMinutes: String(t.estimated_minutes),
+      active: t.active,
+    }));
 }
 
 export function SettingsManager({
   initialOperators,
   initialStore,
+  initialTiers,
   currentAdminId,
 }: SettingsManagerProps) {
-  const [tab, setTab] = useState<"operators" | "store">("operators");
+  const [tab, setTab] = useState<"operators" | "store" | "delivery">("operators");
   const [operators, setOperators] = useState<OperatorProfile[]>(initialOperators);
   const [store, setStore] = useState<StoreSettings>(initialStore);
 
@@ -67,6 +105,27 @@ export function SettingsManager({
       : "auto"
   );
   const [savingStore, setSavingStore] = useState(false);
+
+  // Delivery / Freight Settings State
+  const [freightMode, setFreightMode] = useState<FreightPricingMode>(
+    initialStore.freight_pricing_mode ?? "tiers"
+  );
+  const [pricePerKm, setPricePerKm] = useState(
+    String(initialStore.freight_price_per_km ?? 3.5)
+  );
+  const [minFreightFee, setMinFreightFee] = useState(
+    String(initialStore.freight_min_fee ?? 5)
+  );
+  const [maxFreightKm, setMaxFreightKm] = useState(
+    String(initialStore.freight_max_km ?? 10)
+  );
+  const [baseDeliveryMin, setBaseDeliveryMin] = useState(
+    String(initialStore.freight_estimated_base_minutes ?? 25)
+  );
+  const [tiers, setTiers] = useState<EditableTierRow[]>(() =>
+    toEditableTiers(initialTiers)
+  );
+  const [savingDelivery, setSavingDelivery] = useState(false);
 
   const [toast, setToast] = useState<{
     message: string;
@@ -258,6 +317,131 @@ export function SettingsManager({
     }
   }
 
+  function parseDecimal(val: string, fallback = 0): number {
+    const num = Number(val.replace(",", "."));
+    return Number.isFinite(num) ? num : fallback;
+  }
+
+  function handleAddTier() {
+    const lastMax =
+      tiers.length > 0
+        ? Math.max(...tiers.map((t) => parseDecimal(t.maxKm, 0)))
+        : -0.1;
+    const nextMin = tiers.length === 0 ? 0 : Number((lastMax + 0.1).toFixed(1));
+    const nextMax = Number((nextMin === 0 ? 1 : nextMin + 2).toFixed(1));
+    const suggestedFee =
+      tiers.length === 0
+        ? 5
+        : Number(
+            (parseDecimal(tiers[tiers.length - 1]?.fee ?? "5", 5) + 3).toFixed(2)
+          );
+    setTiers((prev) => [
+      ...prev,
+      {
+        localKey: `new-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        label: `De ${String(nextMin).replace(".", ",")} a ${String(nextMax).replace(".", ",")} km`,
+        minKm: String(nextMin),
+        maxKm: String(nextMax),
+        fee: String(suggestedFee),
+        estimatedMinutes: String(25 + prev.length * 10),
+        active: true,
+      },
+    ]);
+  }
+
+  function handleApplySuggestedRanges() {
+    setTiers([
+      {
+        localKey: `preset-1-${Date.now()}`,
+        label: "Até 1 km (Região próxima)",
+        minKm: "0",
+        maxKm: "1",
+        fee: "5",
+        estimatedMinutes: "20",
+        active: true,
+      },
+      {
+        localKey: `preset-2-${Date.now()}`,
+        label: "De 1,1 a 3 km",
+        minKm: "1.1",
+        maxKm: "3",
+        fee: "8",
+        estimatedMinutes: "30",
+        active: true,
+      },
+      {
+        localKey: `preset-3-${Date.now()}`,
+        label: "De 3,1 a 6 km",
+        minKm: "3.1",
+        maxKm: "6",
+        fee: "11",
+        estimatedMinutes: "45",
+        active: true,
+      },
+      {
+        localKey: `preset-4-${Date.now()}`,
+        label: "De 6,1 a 10 km",
+        minKm: "6.1",
+        maxKm: "10",
+        fee: "15",
+        estimatedMinutes: "60",
+        active: true,
+      },
+    ]);
+    notify("Modelo sugerido (0–1, 1,1–3, 3,1–6, 6,1–10 km) preenchido. Clique em Salvar para aplicar.");
+  }
+
+  async function handleSaveDelivery(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingDelivery(true);
+    try {
+      const payload = {
+        freight_pricing_mode: freightMode,
+        freight_price_per_km: Math.max(0, parseDecimal(pricePerKm, 3.5)),
+        freight_min_fee: Math.max(0, parseDecimal(minFreightFee, 0)),
+        freight_max_km: Math.max(0.5, parseDecimal(maxFreightKm, 10)),
+        freight_estimated_base_minutes: Math.max(
+          5,
+          Math.round(parseDecimal(baseDeliveryMin, 25))
+        ),
+        tiers: tiers.map((t) => ({
+          id: t.id,
+          label:
+            t.label.trim() ||
+            `De ${t.minKm.replace(".", ",")} a ${t.maxKm.replace(".", ",")} km`,
+          min_km: Math.max(0, parseDecimal(t.minKm, 0)),
+          max_km: Math.max(0.1, parseDecimal(t.maxKm, 1)),
+          fee: Math.max(0, parseDecimal(t.fee, 0)),
+          estimated_minutes: Math.max(
+            5,
+            Math.round(parseDecimal(t.estimatedMinutes, 35))
+          ),
+          active: t.active,
+        })),
+      };
+
+      const res = await fetch("/api/admin/delivery-settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as {
+        store?: StoreSettings;
+        tiers?: DeliveryDistanceTier[];
+        error?: string;
+      };
+      if (!res.ok || !data.store) {
+        notify(data.error ?? "Erro ao salvar regras de frete por KM.", "error");
+        return;
+      }
+      setStore(data.store);
+      if (data.tiers) setTiers(toEditableTiers(data.tiers));
+      notify("Regras de entrega e frete por KM atualizadas com sucesso!");
+    } finally {
+      setSavingDelivery(false);
+    }
+  }
+
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -316,6 +500,21 @@ export function SettingsManager({
         >
           <Store className="h-4 w-4" aria-hidden="true" />
           Dados da Loja, Pix & Status
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "delivery"}
+          onClick={() => setTab("delivery")}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+            tab === "delivery"
+              ? "bg-ink text-[#F9F2EA]"
+              : "border border-border bg-surface text-muted hover:text-ink"
+          }`}
+        >
+          <Truck className="h-4 w-4" aria-hidden="true" />
+          Entrega & Frete por KM
         </button>
       </div>
 
@@ -568,6 +767,382 @@ export function SettingsManager({
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               )}
               Salvar Configurações da Loja
+            </button>
+          </div>
+        </form>
+      )}
+
+      {tab === "delivery" && (
+        <form
+          onSubmit={handleSaveDelivery}
+          className="space-y-5 rounded-2xl border border-border bg-surface p-6"
+        >
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-muted">
+              Escolha como o frete do catálogo online será calculado
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setFreightMode("per_km")}
+                className={`cursor-pointer rounded-2xl border p-4 text-left transition ${
+                  freightMode === "per_km"
+                    ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                    : "border-border bg-bg/40 hover:border-primary/50"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm font-bold text-brand-deep">
+                    <Navigation className="h-4 w-4 text-primary" aria-hidden="true" />
+                    Opção 1 · Valor por 1 KM
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      freightMode === "per_km"
+                        ? "bg-primary text-white"
+                        : "bg-bg text-muted"
+                    }`}
+                  >
+                    {freightMode === "per_km" ? "Ativo" : "Selecionar"}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-muted">
+                  Você define quanto custa 1 km (ex.: R$ 3,50/km) e o sistema
+                  calcula automaticamente multiplicando pela distância do
+                  cliente.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setFreightMode("tiers")}
+                className={`cursor-pointer rounded-2xl border p-4 text-left transition ${
+                  freightMode === "tiers"
+                    ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                    : "border-border bg-bg/40 hover:border-primary/50"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm font-bold text-brand-deep">
+                    <MapPin className="h-4 w-4 text-primary" aria-hidden="true" />
+                    Opção 2 · Faixas de Distância (Ranges)
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      freightMode === "tiers"
+                        ? "bg-primary text-white"
+                        : "bg-bg text-muted"
+                    }`}
+                  >
+                    {freightMode === "tiers" ? "Ativo" : "Selecionar"}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-muted">
+                  Você define faixas com valor fixo (ex.: 0 a 1 km = R$ 5,00 ·
+                  1,1 a 3 km = R$ 8,00 · 3,1 a 6 km = R$ 11,00).
+                </p>
+              </button>
+            </div>
+          </div>
+
+          {freightMode === "per_km" ? (
+            <div className="space-y-4 rounded-2xl border border-border bg-bg/40 p-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                  <label
+                    htmlFor="freight-price-km"
+                    className="mb-1 block text-xs font-semibold text-ink"
+                  >
+                    Valor de 1 KM (R$) *
+                  </label>
+                  <input
+                    id="freight-price-km"
+                    type="text"
+                    required
+                    value={pricePerKm}
+                    onChange={(e) => setPricePerKm(e.target.value)}
+                    placeholder="3.50"
+                    className="w-full rounded-xl border border-border bg-surface px-3.5 py-2 font-mono text-sm text-ink outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="freight-min-fee"
+                    className="mb-1 block text-xs font-semibold text-ink"
+                  >
+                    Taxa Mínima (R$)
+                  </label>
+                  <input
+                    id="freight-min-fee"
+                    type="text"
+                    required
+                    value={minFreightFee}
+                    onChange={(e) => setMinFreightFee(e.target.value)}
+                    placeholder="5.00"
+                    className="w-full rounded-xl border border-border bg-surface px-3.5 py-2 font-mono text-sm text-ink outline-none focus:border-primary"
+                  />
+                  <p className="mt-1 text-[11px] text-muted">
+                    Use 0 para cobrar apenas KM × distância.
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="freight-max-km"
+                    className="mb-1 block text-xs font-semibold text-ink"
+                  >
+                    Raio Máximo (km) *
+                  </label>
+                  <input
+                    id="freight-max-km"
+                    type="text"
+                    required
+                    value={maxFreightKm}
+                    onChange={(e) => setMaxFreightKm(e.target.value)}
+                    placeholder="10"
+                    className="w-full rounded-xl border border-border bg-surface px-3.5 py-2 font-mono text-sm text-ink outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="freight-base-min"
+                    className="mb-1 block text-xs font-semibold text-ink"
+                  >
+                    Tempo Base (min)
+                  </label>
+                  <input
+                    id="freight-base-min"
+                    type="text"
+                    required
+                    value={baseDeliveryMin}
+                    onChange={(e) => setBaseDeliveryMin(e.target.value)}
+                    placeholder="25"
+                    className="w-full rounded-xl border border-border bg-surface px-3.5 py-2 font-mono text-sm text-ink outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-border bg-surface p-3.5">
+                <p className="text-xs font-bold text-brand-deep">
+                  Simulação em tempo real (com sua configuração acima)
+                </p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-4">
+                  {[0.8, 1.5, 3.0, 6.0].map((sampleKm) => {
+                    const rate = Math.max(0, parseDecimal(pricePerKm, 3.5));
+                    const minVal = Math.max(0, parseDecimal(minFreightFee, 0));
+                    const simFee = Math.max(minVal, sampleKm * rate);
+                    return (
+                      <div
+                        key={sampleKm}
+                        className="rounded-lg border border-border bg-bg/50 px-3 py-2 text-xs"
+                      >
+                        <p className="text-muted">
+                          Cliente a {String(sampleKm).replace(".", ",")} km
+                        </p>
+                        <p className="mt-0.5 font-mono text-sm font-bold text-ink">
+                          {formatBRL(simFee)}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-2xl border border-border bg-bg/40 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted">
+                  Configure os intervalos de distância em KM (ex.:{" "}
+                  <strong className="text-ink">0 a 1</strong>,{" "}
+                  <strong className="text-ink">1,1 a 3</strong>,{" "}
+                  <strong className="text-ink">3,1 a 6</strong>).
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={handleApplySuggestedRanges}
+                    className="cursor-pointer rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary"
+                  >
+                    Modelo 0–1 / 1,1–3 / 3,1–6 / 6,1–10 km
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddTier}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-primary px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-deep"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Adicionar Faixa
+                  </button>
+                </div>
+              </div>
+
+              {tiers.length === 0 ? (
+                <div className="rounded-xl border border-border bg-surface p-6 text-center text-xs text-muted">
+                  Nenhuma faixa cadastrada. Clique em{" "}
+                  <strong>Adicionar Faixa</strong> ou no modelo sugerido acima.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {tiers.map((tier, idx) => (
+                    <div
+                      key={tier.localKey}
+                      className="grid gap-2.5 rounded-xl border border-border bg-surface p-3 md:grid-cols-[minmax(0,1.6fr)_85px_85px_95px_85px_auto_auto] md:items-end"
+                    >
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-muted">
+                          Nome / Rótulo da faixa #{idx + 1}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={tier.label}
+                          onChange={(e) =>
+                            setTiers((prev) =>
+                              prev.map((row) =>
+                                row.localKey === tier.localKey
+                                  ? { ...row, label: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          placeholder="Ex.: De 0 a 1 km"
+                          className="w-full rounded-lg border border-border bg-bg/50 px-2.5 py-1.5 text-xs text-ink outline-none focus:border-primary"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-muted">
+                          De (km)
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={tier.minKm}
+                          onChange={(e) =>
+                            setTiers((prev) =>
+                              prev.map((row) =>
+                                row.localKey === tier.localKey
+                                  ? { ...row, minKm: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          className="w-full rounded-lg border border-border bg-bg/50 px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-primary"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-muted">
+                          Até (km)
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={tier.maxKm}
+                          onChange={(e) =>
+                            setTiers((prev) =>
+                              prev.map((row) =>
+                                row.localKey === tier.localKey
+                                  ? { ...row, maxKm: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          className="w-full rounded-lg border border-border bg-bg/50 px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-primary"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-muted">
+                          Frete (R$)
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={tier.fee}
+                          onChange={(e) =>
+                            setTiers((prev) =>
+                              prev.map((row) =>
+                                row.localKey === tier.localKey
+                                  ? { ...row, fee: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          className="w-full rounded-lg border border-border bg-bg/50 px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-primary"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-muted">
+                          Prazo (min)
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={tier.estimatedMinutes}
+                          onChange={(e) =>
+                            setTiers((prev) =>
+                              prev.map((row) =>
+                                row.localKey === tier.localKey
+                                  ? { ...row, estimatedMinutes: e.target.value }
+                                  : row
+                              )
+                            )
+                          }
+                          className="w-full rounded-lg border border-border bg-bg/50 px-2.5 py-1.5 font-mono text-xs text-ink outline-none focus:border-primary"
+                        />
+                      </div>
+
+                      <label className="flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-semibold text-ink">
+                        <input
+                          type="checkbox"
+                          checked={tier.active}
+                          onChange={(e) =>
+                            setTiers((prev) =>
+                              prev.map((row) =>
+                                row.localKey === tier.localKey
+                                  ? { ...row, active: e.target.checked }
+                                  : row
+                              )
+                            )
+                          }
+                          className="accent-primary"
+                        />
+                        Ativa
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTiers((prev) =>
+                            prev.filter((row) => row.localKey !== tier.localKey)
+                          )
+                        }
+                        aria-label={`Remover faixa ${tier.label}`}
+                        className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-[#FEE2E2] hover:text-danger"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end border-t border-border pt-4">
+            <button
+              type="submit"
+              disabled={savingDelivery}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-deep disabled:opacity-60"
+            >
+              {savingDelivery && (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              )}
+              Salvar Regras de Entrega
             </button>
           </div>
         </form>
