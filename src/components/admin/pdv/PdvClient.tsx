@@ -29,7 +29,6 @@ import type {
   CashRegisterWithDetails,
   Category,
   Order,
-  OrderOrigin,
   PaymentMethod,
   Product,
   StoreSettings,
@@ -57,23 +56,6 @@ interface PdvClientProps {
   store: StoreSettings;
   initialOpenRegister: CashRegisterWithDetails | null;
 }
-
-const ORIGIN_OPTIONS: { value: Exclude<OrderOrigin, "catalog">; label: string }[] = [
-  { value: "pdv", label: "Balcão PDV" },
-  { value: "whatsapp", label: "WhatsApp" },
-  { value: "ifood", label: "iFood" },
-  { value: "99food", label: "99Food" },
-];
-
-const FULFILLMENT_OPTIONS: {
-  value: "counter" | "dine_in" | "pickup" | "delivery";
-  label: string;
-}[] = [
-  { value: "counter", label: "Balcão" },
-  { value: "dine_in", label: "Na Loja" },
-  { value: "pickup", label: "Retirada" },
-  { value: "delivery", label: "Entrega" },
-];
 
 const PAYMENT_OPTIONS: {
   value: Exclude<PaymentMethod, "combinado">;
@@ -110,15 +92,10 @@ export function PdvClient({
 
   const [lines, setLines] = useState<PdvCartLine[]>([]);
   const [saleIntentKey, setSaleIntentKey] = useState<string>(() => createIntentKey());
-  const [origin, setOrigin] = useState<Exclude<OrderOrigin, "catalog">>("pdv");
-  const [fulfillment, setFulfillment] = useState<
-    "counter" | "dine_in" | "pickup" | "delivery"
-  >("counter");
   const [paymentMethod, setPaymentMethod] =
     useState<Exclude<PaymentMethod, "combinado">>("dinheiro");
   const [receivedCash, setReceivedCash] = useState<string>("");
   const [discountInput, setDiscountInput] = useState<string>("0");
-  const [deliveryFeeInput, setDeliveryFeeInput] = useState<string>("0");
   const [requestNfce, setRequestNfce] = useState<boolean>(true);
 
   const [showCustomerBox, setShowCustomerBox] = useState(false);
@@ -166,11 +143,7 @@ export function PdvClient({
     [lines]
   );
   const discount = Math.max(0, Number(discountInput.replace(",", ".")) || 0);
-  const deliveryFee =
-    fulfillment === "delivery"
-      ? Math.max(0, Number(deliveryFeeInput.replace(",", ".")) || 0)
-      : 0;
-  const total = Math.max(0, Number((subtotal + deliveryFee - discount).toFixed(2)));
+  const total = Math.max(0, Number((subtotal - discount).toFixed(2)));
   const cashReceivedNum = Number(receivedCash.replace(",", ".")) || 0;
   const changeAmount =
     paymentMethod === "dinheiro" && cashReceivedNum > total
@@ -264,8 +237,8 @@ export function PdvClient({
           "Idempotency-Key": saleIntentKey,
         },
         body: JSON.stringify({
-          origin,
-          fulfillment_type: fulfillment,
+          origin: "pdv",
+          fulfillment_type: "counter",
           customer_name: customerName.trim() || undefined,
           customer_phone: customerPhone.trim() || undefined,
           customer_cpf: customerCpf.trim() || undefined,
@@ -275,7 +248,7 @@ export function PdvClient({
               ? cashReceivedNum
               : null,
           discount,
-          delivery_fee: deliveryFee,
+          delivery_fee: 0,
           notes: orderNotes.trim() || undefined,
           items: lines.map((l) => ({
             product_id: l.product.id,
@@ -297,7 +270,6 @@ export function PdvClient({
       setSaleIntentKey(createIntentKey());
       setReceivedCash("");
       setDiscountInput("0");
-      setDeliveryFeeInput("0");
       setCustomerName("");
       setCustomerPhone("");
       setCustomerCpf("");
@@ -318,15 +290,12 @@ export function PdvClient({
     lines,
     submitting,
     saleIntentKey,
-    origin,
-    fulfillment,
     customerName,
     customerPhone,
     customerCpf,
     paymentMethod,
     cashReceivedNum,
     discount,
-    deliveryFee,
     orderNotes,
   ]);
 
@@ -687,62 +656,6 @@ export function PdvClient({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label
-                    htmlFor="pdv-origin"
-                    className="mb-0.5 block text-[11px] font-semibold text-muted"
-                  >
-                    Origem
-                  </label>
-                  <select
-                    id="pdv-origin"
-                    value={origin}
-                    onChange={(e) =>
-                      setOrigin(
-                        e.target.value as Exclude<OrderOrigin, "catalog">
-                      )
-                    }
-                    className="w-full rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs font-semibold text-ink outline-none focus:border-primary"
-                  >
-                    {ORIGIN_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="pdv-fulfillment"
-                    className="mb-0.5 block text-[11px] font-semibold text-muted"
-                  >
-                    Atendimento
-                  </label>
-                  <select
-                    id="pdv-fulfillment"
-                    value={fulfillment}
-                    onChange={(e) =>
-                      setFulfillment(
-                        e.target.value as
-                          | "counter"
-                          | "dine_in"
-                          | "pickup"
-                          | "delivery"
-                      )
-                    }
-                    className="w-full rounded-lg border border-border bg-bg px-2.5 py-1.5 text-xs font-semibold text-ink outline-none focus:border-primary"
-                  >
-                    {FULFILLMENT_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
               <div className="flex items-center justify-between pt-0.5">
                 <span className="text-xs font-bold text-ink">
                   Itens da Comanda ({totalItemsCount})
@@ -843,40 +756,22 @@ export function PdvClient({
                     className="w-full rounded-lg border border-border bg-bg px-2.5 py-1 font-mono text-xs outline-none focus:border-primary"
                   />
                 </div>
-                {fulfillment === "delivery" ? (
-                  <div>
-                    <label
-                      htmlFor="pdv-delivery-fee"
-                      className="mb-0.5 block text-[11px] font-semibold text-muted"
-                    >
-                      Taxa Entrega (R$)
-                    </label>
-                    <input
-                      id="pdv-delivery-fee"
-                      type="text"
-                      value={deliveryFeeInput}
-                      onChange={(e) => setDeliveryFeeInput(e.target.value)}
-                      className="w-full rounded-lg border border-border bg-bg px-2.5 py-1 font-mono text-xs outline-none focus:border-primary"
-                    />
-                  </div>
-                ) : (
-                  <div>
-                    <label
-                      htmlFor="pdv-notes"
-                      className="mb-0.5 block text-[11px] font-semibold text-muted"
-                    >
-                      Observação
-                    </label>
-                    <input
-                      id="pdv-notes"
-                      type="text"
-                      value={orderNotes}
-                      onChange={(e) => setOrderNotes(e.target.value)}
-                      placeholder="Ex: Sem calda..."
-                      className="w-full rounded-lg border border-border bg-bg px-2.5 py-1 text-xs outline-none focus:border-primary"
-                    />
-                  </div>
-                )}
+                <div>
+                  <label
+                    htmlFor="pdv-notes"
+                    className="mb-0.5 block text-[11px] font-semibold text-muted"
+                  >
+                    Observação
+                  </label>
+                  <input
+                    id="pdv-notes"
+                    type="text"
+                    value={orderNotes}
+                    onChange={(e) => setOrderNotes(e.target.value)}
+                    placeholder="Ex: Sem calda..."
+                    className="w-full rounded-lg border border-border bg-bg px-2.5 py-1 text-xs outline-none focus:border-primary"
+                  />
+                </div>
               </div>
 
               <div className="space-y-1.5">

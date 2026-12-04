@@ -14,10 +14,8 @@ const pdvOrderItemSchema = z.object({
 });
 
 const createPdvOrderSchema = z.object({
-  origin: z.enum(["pdv", "whatsapp", "ifood", "99food"]).default("pdv"),
-  fulfillment_type: z
-    .enum(["counter", "pickup", "dine_in", "delivery"])
-    .default("counter"),
+  origin: z.literal("pdv").default("pdv"),
+  fulfillment_type: z.literal("counter").default("counter"),
   customer_name: z.string().max(120).optional(),
   customer_phone: z.string().max(40).optional(),
   customer_cpf: z.string().max(20).optional(),
