@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -53,10 +53,17 @@ export function OrderTracker({
   const [order, setOrder] = useState<Order>(initialOrder);
   const [copiedPix, setCopiedPix] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  const prevStatusRef = useRef<OrderStatus>(initialOrder.status);
+  const lastFetchAtMsRef = useRef<number>(0);
 
   const isScheduled = order.fulfillment_type === "scheduled";
   const isRejectedOrCanceled =
     order.status === "recusado" || order.status === "cancelado";
+  const isTerminalStatus =
+    order.status === "finalizado" || isRejectedOrCanceled;
 
   const steps: { key: OrderStatus; label: string }[] = isScheduled
     ? [
@@ -88,20 +95,91 @@ export function OrderTracker({
     ? Number(((order.total * depositPercent) / 100).toFixed(2))
     : order.total;
 
-  async function handleRefresh() {
-    setRefreshing(true);
-    try {
-      const res = await fetch(
-        `/api/orders/public/${encodeURIComponent(order.public_code)}`,
-        { cache: "no-store" }
-      );
-      if (res.ok) {
-        const data = (await res.json()) as { order?: Order };
-        if (data.order) setOrder(data.order);
+  const fetchLatestOrder = useCallback(
+    async (silent: boolean) => {
+      const nowMs = Date.now();
+      if (silent && nowMs - lastFetchAtMsRef.current < 3000) {
+        return;
       }
-    } finally {
-      setRefreshing(false);
-    }
+      lastFetchAtMsRef.current = nowMs;
+
+      if (!silent) setRefreshing(true);
+      try {
+        const res = await fetch(
+          `/api/orders/public/${encodeURIComponent(order.public_code)}`,
+          { cache: "no-store" }
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { order?: Order };
+          if (data.order) {
+            if (data.order.status !== prevStatusRef.current) {
+              prevStatusRef.current = data.order.status;
+              setStatusNotice(
+                `Status atualizado: ${STATUS_LABELS[data.order.status]}`
+              );
+            }
+            setOrder(data.order);
+            setLastCheckedAt(
+              new Date().toLocaleTimeString("pt-BR", {
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+              })
+            );
+          }
+        }
+      } catch {
+        // Ignore transient network errors on background refresh
+      } finally {
+        if (!silent) setRefreshing(false);
+      }
+    },
+    [order.public_code]
+  );
+
+  useEffect(() => {
+    setLastCheckedAt(
+      new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!statusNotice) return;
+    const timer = setTimeout(() => setStatusNotice(null), 8000);
+    return () => clearTimeout(timer);
+  }, [statusNotice]);
+
+  useEffect(() => {
+    if (isTerminalStatus) return;
+
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchLatestOrder(true);
+      }
+    }, 10000);
+
+    const handleResume = () => {
+      if (document.visibilityState === "visible") {
+        void fetchLatestOrder(true);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleResume);
+    window.addEventListener("focus", handleResume);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleResume);
+      window.removeEventListener("focus", handleResume);
+    };
+  }, [isTerminalStatus, fetchLatestOrder]);
+
+  function handleRefresh() {
+    void fetchLatestOrder(false);
   }
 
   async function handleCopyPix() {
@@ -142,26 +220,54 @@ export function OrderTracker({
   return (
     <div className="min-h-screen bg-bg px-4 py-8 text-ink sm:px-6">
       <div className="mx-auto max-w-2xl space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/cardapio"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+            className="inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Voltar ao cardápio
           </Link>
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
-            />
-            Atualizar status
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isTerminalStatus ? (
+              <span className="inline-flex items-center rounded-full border border-border bg-surface px-3 py-1 text-[11px] font-semibold text-muted">
+                Pedido encerrado
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-[#E8F5E9] px-3 py-1 text-[11px] font-semibold text-success-ink">
+                <span className="relative flex h-2 w-2" aria-hidden="true">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-success" />
+                </span>
+                Ao vivo · atualiza a cada 10s
+                {lastCheckedAt ? ` (${lastCheckedAt})` : ""}
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-semibold text-ink hover:border-primary"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+              />
+              Atualizar agora
+            </button>
+          </div>
         </div>
+
+        {statusNotice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-success/40 bg-[#E8F5E9] px-4 py-2.5 text-xs font-semibold text-success-ink shadow-xs"
+          >
+            {statusNotice}
+          </div>
+        )}
 
         {/* Status Card */}
         <div className="rounded-2xl border border-border bg-surface p-6 shadow-xs">

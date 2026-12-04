@@ -19,6 +19,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { OrderReceiptModal } from "@/components/admin/Receipt80mm";
+import { PushNotificationControl } from "@/components/admin/PushNotificationControl";
 import { createClient } from "@/lib/supabase/client";
 import { formatBRL } from "@/lib/utils";
 import type {
@@ -174,6 +175,21 @@ export function OrdersBoard({
     };
   }, [supabaseEnabled, fetchOrders]);
 
+  useEffect(() => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) {
+      return;
+    }
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "FAM_PUSH_ORDER") {
+        void fetchOrders(true);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+    };
+  }, [fetchOrders]);
+
   const counts = useMemo(() => {
     let pendingAuth = 0;
     let active = 0;
@@ -319,6 +335,8 @@ export function OrdersBoard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <PushNotificationControl variant="toolbar" />
+
             <button
               type="button"
               onClick={() => setSoundEnabled((v) => !v)}

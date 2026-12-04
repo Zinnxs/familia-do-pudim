@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import type { OperatorProfile } from "@/types/database";
+import { PushNotificationControl } from "@/components/admin/PushNotificationControl";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -287,6 +288,8 @@ export function AdminShell({
               Instalar no Notebook
             </button>
           )}
+
+          <PushNotificationControl variant="sidebar" compact={isCompact} />
 
           {!isCompact && (
             <Link

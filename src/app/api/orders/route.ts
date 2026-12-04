@@ -3,6 +3,9 @@ import { z } from "zod";
 import { createCatalogOrder } from "@/lib/data/repository";
 import { handleApiError } from "@/lib/api-helpers";
 import { enforceRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { notifyStaffNewCatalogOrder } from "@/lib/push/web-push";
+
+export const runtime = "nodejs";
 
 const orderItemSchema = z.object({
   product_id: z.string().min(1),
@@ -55,6 +58,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const parsed = createOrderSchema.parse(body);
     const order = await createCatalogOrder(parsed);
+    await notifyStaffNewCatalogOrder(order);
     return NextResponse.json({ order }, { status: 201 });
   } catch (err) {
     return handleApiError(err);

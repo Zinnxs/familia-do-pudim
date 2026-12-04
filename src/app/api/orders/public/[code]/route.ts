@@ -15,7 +15,7 @@ export async function GET(
     const ip = getClientIp(request);
     enforceRateLimit({
       key: `orders:public-get:${ip}`,
-      limit: 30,
+      limit: 120,
       windowMs: 5 * 60 * 1000,
     });
     const { code } = await context.params;
@@ -36,18 +36,25 @@ export async function GET(
       ? campaigns.find((c) => c.id === order.campaign_id) ?? null
       : null;
 
-    return NextResponse.json({
-      order,
-      campaign,
-      store: {
-        store_name: store.store_name,
-        address: store.address,
-        phone: store.phone,
-        whatsapp: store.whatsapp,
-        pix_key: store.pix_key,
-        pix_receiver_name: store.pix_receiver_name,
+    return NextResponse.json(
+      {
+        order,
+        campaign,
+        store: {
+          store_name: store.store_name,
+          address: store.address,
+          phone: store.phone,
+          whatsapp: store.whatsapp,
+          pix_key: store.pix_key,
+          pix_receiver_name: store.pix_receiver_name,
+        },
       },
-    });
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    );
   } catch (err) {
     return handleApiError(err);
   }
