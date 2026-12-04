@@ -832,7 +832,7 @@ export function PdvClient({
                     Emitir NFC-e (SEFAZ-RJ)
                   </span>
                   <span className="text-[10px] font-semibold text-accent-ink">
-                    Sprint 4
+                    Opcional · A1
                   </span>
                 </label>
               </div>
